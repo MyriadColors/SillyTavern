@@ -2372,12 +2372,16 @@ function saveModelList(data) {
             }
         });
 
-        // Merge static models into model_list
-        staticModels.forEach(modelId => {
-            if (!model_list.some(model => model.id === modelId)) {
-                model_list.push({ id: modelId });
+        const enabledOptions = updateVertexAIModelOptions();
+        const enabledIds = new Set(enabledOptions.map((_, option) => option.value).get());
+        model_list = model_list.filter(model => enabledIds.has(model.id));
+
+        // Merge only selectable static models into model_list.
+        for (const id of enabledIds) {
+            if (!model_list.some(model => model.id === id)) {
+                model_list.push({ id });
             }
-        });
+        }
 
         const selectedModel = model_list.find(model => model.id === oai_settings.vertexai_model);
         if (model_list.length > 0 && (!selectedModel || !oai_settings.vertexai_model)) {
@@ -4683,15 +4687,19 @@ async function getStatusOpen() {
             return resultCheckStatus();
         }
     }
+    const isVertex = oai_settings.chat_completion_source === chat_completion_sources.VERTEXAI;
+    const checkVertexCatalog = isVertex && oai_settings.vertexai_auth_mode === 'full' && !oai_settings.reverse_proxy;
+    if (isVertex) {
+        syncVertexAIModelSelection();
+    }
     const noValidateSources = [
         chat_completion_sources.CLAUDE,
         chat_completion_sources.AI21,
-        chat_completion_sources.VERTEXAI,
         chat_completion_sources.PERPLEXITY,
         chat_completion_sources.ZAI,
         chat_completion_sources.MINIMAX,
     ];
-    if (noValidateSources.includes(oai_settings.chat_completion_source)) {
+    if (noValidateSources.includes(oai_settings.chat_completion_source) || (isVertex && !checkVertexCatalog)) {
         let status = t`Key saved; press \"Test Message\" to verify.`;
         setOnlineStatus(status);
         updateFeatureSupportFlags();
@@ -4747,6 +4755,11 @@ async function getStatusOpen() {
         data.azure_api_version = oai_settings.azure_api_version;
     }
 
+    if (checkVertexCatalog) {
+        data.vertexai_auth_mode = oai_settings.vertexai_auth_mode;
+        data.vertexai_region = oai_settings.vertexai_region;
+    }
+
     if (oai_settings.chat_completion_source === chat_completion_sources.SILICONFLOW) {
         data.siliconflow_endpoint = oai_settings.siliconflow_endpoint;
     }
@@ -4790,7 +4803,7 @@ async function getStatusOpen() {
             saveModelList(responseData.data);
         }
         if (!('error' in responseData)) {
-            setOnlineStatus(t`Valid`);
+            setOnlineStatus(checkVertexCatalog ? t`Key saved; press \"Test Message\" to verify.` : t`Valid`);
         }
         if (responseData.bypass) {
             setOnlineStatus(customAuth ? t`Not checked; use Test Message` : t`Status check bypassed`);
@@ -5783,6 +5796,10 @@ async function onModelChange() {
     }
 
     if ($(this).is('#model_vertexai_select')) {
+        if (!value) {
+            return;
+        }
+
         console.log('Vertex AI model changed to', value);
         oai_settings.vertexai_model = value;
     }
@@ -6299,6 +6316,9 @@ async function onNewPresetClick() {
 function onReverseProxyInput() {
     oai_settings.reverse_proxy = String($(this).val());
     $('.reverse_proxy_warning').toggle(oai_settings.reverse_proxy != '');
+    if (oai_settings.chat_completion_source === chat_completion_sources.VERTEXAI) {
+        syncVertexAIModelSelection();
+    }
     saveSettingsDebounced();
 }
 
@@ -6391,9 +6411,9 @@ function toggleChatCompletionForms() {
     } else if (oai_settings.chat_completion_source == chat_completion_sources.MAKERSUITE) {
         $('#model_google_select').trigger('change');
     } else if (oai_settings.chat_completion_source == chat_completion_sources.VERTEXAI) {
-        $('#model_vertexai_select').trigger('change');
-        // Update UI based on authentication mode
+        // Update model eligibility before reading the selected option.
         onVertexAIAuthModeChange.call($('#vertexai_auth_mode')[0]);
+        $('#model_vertexai_select').trigger('change');
     } else if (oai_settings.chat_completion_source == chat_completion_sources.OPENROUTER) {
         $('#model_openrouter_select').trigger('change');
     } else if (oai_settings.chat_completion_source == chat_completion_sources.AI21) {
@@ -6738,7 +6758,8 @@ export function isVideoInliningSupported() {
         case chat_completion_sources.MAKERSUITE:
             return videoSupportedModels.some(model => oai_settings.google_model.includes(model));
         case chat_completion_sources.VERTEXAI:
-            return videoSupportedModels.some(model => oai_settings.vertexai_model.includes(model));
+            return oai_settings.vertexai_model !== 'gemma-4-26b-a4b-it-maas'
+                && videoSupportedModels.some(model => oai_settings.vertexai_model.includes(model));
         case chat_completion_sources.OPENROUTER:
             return (Array.isArray(model_list) && model_list.find(m => m.id === oai_settings.openrouter_model)?.architecture?.input_modalities?.includes('video'));
         case chat_completion_sources.ZAI:
@@ -6955,6 +6976,31 @@ function runProxyCallback(_, value) {
 }
 
 /**
+ * Applies auth-mode restrictions to Vertex model options.
+ * @returns {JQuery<HTMLOptionElement>} Selectable model options
+ */
+function updateVertexAIModelOptions() {
+    const select = $('#model_vertexai_select');
+    select.find('optgroup[data-mode]').each(function () {
+        const enabled = $(this).data('mode') === oai_settings.vertexai_auth_mode && !oai_settings.reverse_proxy;
+        $(this).toggle(enabled).prop('disabled', !enabled);
+        $(this).find('option').prop('disabled', !enabled);
+    });
+    return select.find('option').filter(':enabled');
+}
+
+function syncVertexAIModelSelection() {
+    const enabledOptions = updateVertexAIModelOptions();
+    const select = $('#model_vertexai_select');
+    const selectedOption = select.find('option').filter((_, option) => option.value === oai_settings.vertexai_model);
+    if (selectedOption.is(':disabled')) {
+        select.val(enabledOptions.first().val()).trigger('change');
+    } else if (selectedOption.length) {
+        select.val(oai_settings.vertexai_model);
+    }
+}
+
+/**
  * Handle Vertex AI authentication mode change
  */
 function onVertexAIAuthModeChange() {
@@ -6967,6 +7013,7 @@ function onVertexAIAuthModeChange() {
         $(this).find('option').toggle(mode === authMode);
     });
 
+    syncVertexAIModelSelection();
     saveSettingsDebounced();
 }
 

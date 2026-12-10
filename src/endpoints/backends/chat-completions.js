@@ -69,7 +69,7 @@ import {
 } from '../tokenizers.js';
 import { getVertexAIAuth, getProjectIdFromServiceAccount } from '../google.js';
 import { getCookieSecret } from '../../users.js';
-import { fetchGoogleModels, GoogleModelsHttpError } from './google-models.js';
+import { fetchGoogleModels, getVertexFullContentUrl, GoogleModelsHttpError, normalizeVertexPublisherModels, VERTEX_GEMMA_4_MODEL } from './google-models.js';
 import { DIGITALOCEAN_PRICES } from '../../digitalocean-pricing.js';
 import { logGoogleCost } from '../../google-pricing.js';
 import { logRequestCost } from '../../pricing-hub.js';
@@ -460,6 +460,11 @@ async function sendClaudeRequest(request, response) {
 async function sendMakerSuiteRequest(request, response) {
     const useVertexAi = request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.VERTEXAI;
     const apiName = useVertexAi ? 'Google Vertex AI' : 'Google AI Studio';
+    const model = String(request.body.model);
+    if (useVertexAi && model === VERTEX_GEMMA_4_MODEL && !request.body.reverse_proxy && (request.body.vertexai_auth_mode || 'express') === 'express') {
+        return response.status(400).send({ error: { message: 'Gemma 4 on Vertex AI requires Full mode with a service account for direct connections.' } });
+    }
+
     let apiUrl;
     let apiKey;
 
@@ -491,7 +496,6 @@ async function sendMakerSuiteRequest(request, response) {
         authType = 'api_key';
     }
 
-    const model = String(request.body.model);
     const stream = Boolean(request.body.stream);
     const enableWebSearch = Boolean(request.body.enable_web_search);
     const requestImages = Boolean(request.body.request_images);
@@ -719,13 +723,7 @@ async function sendMakerSuiteRequest(request, response) {
                     console.error('Failed to extract project ID from Service Account JSON:', error);
                     return response.status(400).send({ error: true });
                 }
-                const region = request.body.vertexai_region || 'us-central1';
-                // Handle global region differently - no region prefix in hostname
-                if (region === 'global') {
-                    url = `https://aiplatform.googleapis.com/v1/projects/${projectId}/locations/${region}/publishers/google/models/${model}:${responseType}${stream ? '?alt=sse' : ''}`;
-                } else {
-                    url = `https://${region}-aiplatform.googleapis.com/v1/projects/${projectId}/locations/${region}/publishers/google/models/${model}:${responseType}${stream ? '?alt=sse' : ''}`;
-                }
+                url = getVertexFullContentUrl(model, projectId, request.body.vertexai_region || 'us-central1', stream);
                 headers['Authorization'] = authHeader;
             } else {
                 // For proxy mode, use the original URL with Authorization header
@@ -1983,6 +1981,7 @@ router.post('/status', async function (request, statusResponse) {
             try {
                 const { authHeader, authType } = await getVertexAIAuth(request);
                 let modelsUrl;
+                /** @type {Record<string, string>} */
                 const headers = {};
 
                 if (authType === 'express') {
@@ -2000,8 +1999,10 @@ router.post('/status', async function (request, statusResponse) {
                     const baseUrl = region === 'global'
                         ? 'https://aiplatform.googleapis.com'
                         : `https://${region}-aiplatform.googleapis.com`;
-                    modelsUrl = `${baseUrl}/v1/projects/${saProjectId}/locations/${region}/publishers/google/models`;
+                    // The Model Garden publisher catalog is not scoped to a project in the URL.
+                    modelsUrl = `${baseUrl}/v1beta1/publishers/google/models`;
                     headers['Authorization'] = authHeader;
+                    headers['x-goog-user-project'] = saProjectId;
                 } else {
                     const apiUrl = trimTrailingSlash(request.body.reverse_proxy || API_VERTEX_AI);
                     modelsUrl = `${apiUrl}/v1/publishers/google/models`;
@@ -2012,16 +2013,13 @@ router.post('/status', async function (request, statusResponse) {
                 if (response.ok) {
                     /** @type {any} */
                     const data = await response.json();
-                    const models = (data.publisherModels || data.models || [])
-                        .map(m => {
-                            const name = m.name || m.id || '';
-                            const id = name.includes('/') ? name.split('/').pop() : name;
-                            return { id, name: id, ...m };
-                        })
-                        .filter(m => m.id && (m.id.startsWith('gemini') || m.id.startsWith('gemma') || m.id.startsWith('imagen')));
+                    const models = normalizeVertexPublisherModels(data.publisherModels || data.models || [], authType === 'full');
                     return statusResponse.send({ data: models });
                 } else {
                     console.warn('Vertex AI models endpoint returned status:', response.status, response.statusText);
+                    if (authType === 'full') {
+                        return statusResponse.status(response.status).send({ error: true });
+                    }
                     return statusResponse.send({ data: [] });
                 }
             } catch (error) {

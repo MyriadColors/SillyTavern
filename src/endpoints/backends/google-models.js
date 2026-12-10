@@ -2,6 +2,50 @@ import fetch from 'node-fetch';
 
 const GOOGLE_MODELS_PAGE_SIZE = 1000;
 
+export const VERTEX_GEMMA_4_MODEL = 'gemma-4-26b-a4b-it-maas';
+
+/**
+ * Builds a direct Vertex Full-mode inference URL. Managed Gemma 4 is global only.
+ * @param {string} model Publisher model ID
+ * @param {string} projectId Google Cloud project ID
+ * @param {string} configuredRegion Vertex region from settings
+ * @param {boolean} stream Whether to stream the response
+ * @returns {string} Vertex inference URL
+ */
+export function getVertexFullContentUrl(model, projectId, configuredRegion, stream) {
+    const region = model === VERTEX_GEMMA_4_MODEL ? 'global' : configuredRegion;
+    const host = region === 'global' ? 'aiplatform.googleapis.com' : `${region}-aiplatform.googleapis.com`;
+    const method = stream ? 'streamGenerateContent?alt=sse' : 'generateContent';
+    return `https://${host}/v1/projects/${projectId}/locations/${region}/publishers/google/models/${model}:${method}`;
+}
+
+/**
+ * Converts publisher catalog entries to picker models, advertising managed Gemma 4 only in Full mode.
+ * @param {{ name?: string, id?: string | null }[]} rows Publisher catalog entries
+ * @param {boolean} allowManagedGemma Whether the connection uses direct Full mode
+ * @returns {{ name: string, id: string }[]} Models for the picker
+ */
+export function normalizeVertexPublisherModels(rows, allowManagedGemma) {
+    let foundManagedGemma = false;
+    return rows.flatMap(model => {
+        const name = model.name || model.id || '';
+        const id = name.split('/').pop() || '';
+        if (id === VERTEX_GEMMA_4_MODEL || model.id === VERTEX_GEMMA_4_MODEL) {
+            if (!allowManagedGemma || foundManagedGemma) {
+                return [];
+            }
+            foundManagedGemma = true;
+            return [{ name: VERTEX_GEMMA_4_MODEL, ...model, id: VERTEX_GEMMA_4_MODEL }];
+        }
+
+        const entry = { id, name: id, ...model };
+        if (typeof entry.id !== 'string' || !['gemini', 'gemma', 'imagen'].some(prefix => entry.id?.startsWith(prefix))) {
+            return [];
+        }
+        return [{ ...entry, id: entry.id }];
+    });
+}
+
 export class GoogleModelsHttpError extends Error {
     /**
      * @param {number} status HTTP status code

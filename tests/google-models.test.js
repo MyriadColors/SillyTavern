@@ -1,4 +1,5 @@
 import { describe, expect, jest, test } from '@jest/globals';
+import { Response } from 'node-fetch';
 import {
     fetchGoogleModels,
     GoogleModelsHttpError,
@@ -63,6 +64,28 @@ describe('Google AI Studio model pagination', () => {
         expect(secondUrl.searchParams.get('key')).toBe('secret');
         expect(secondUrl.searchParams.get('pageSize')).toBe('1000');
         expect(secondUrl.searchParams.get('pageToken')).toBe('second-page');
+    });
+
+    test('discovers both AI Studio Gemma 4 models across pages', async () => {
+        const gemma31 = {
+            name: 'models/gemma-4-31b-it',
+            supportedGenerationMethods: ['generateContent'],
+            inputTokenLimit: 262144,
+            outputTokenLimit: 32768,
+        };
+        const gemma26 = { ...gemma31, name: 'models/gemma-4-26b-a4b-it' };
+        /** @type {typeof import('node-fetch').default} */
+        const fetchMock = async url => {
+            const page = new URL(String(url)).searchParams.get('pageToken');
+            return new Response(JSON.stringify(page === 'more' ? {
+                models: [gemma26, { name: 'models/embeddinggemma', supportedGenerationMethods: ['embedContent'] }],
+            } : { models: [gemma31], nextPageToken: 'more' }));
+        };
+
+        await expect(fetchGoogleModels('https://example.com/v1beta/models', fetchMock)).resolves.toEqual([
+            { ...gemma31, id: 'gemma-4-31b-it' },
+            { ...gemma26, id: 'gemma-4-26b-a4b-it' },
+        ]);
     });
 
     test('preserves reverse proxy query parameters', async () => {
