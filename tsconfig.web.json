@@ -10,7 +10,7 @@
     },
     "include": [
         "public/global.d.ts",
-        "public/scripts/core/extension-prompts.js",
+        "public/scripts/core/extension-prompts.ts",
         "public/scripts/core/openai-example-parser.js",
         "public/scripts/core/collapse-newlines.ts",
         "public/scripts/core/array-slash-command-values.js",
