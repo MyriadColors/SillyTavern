@@ -9,7 +9,8 @@
         "noEmit": true
     },
     "include": [
-        "public/global.d.ts"
+        "public/global.d.ts",
+        "public/scripts/core/extension-prompts.js"
     ],
     "exclude": [
         "node_modules",

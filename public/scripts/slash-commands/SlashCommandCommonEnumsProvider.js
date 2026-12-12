@@ -1,4 +1,5 @@
-import { chat_metadata, characters, substituteParams, chat, extension_prompt_roles, extension_prompt_types, name2, neutralCharacterName } from '../../script.js';
+import { chat_metadata, characters, substituteParams, chat, name2, neutralCharacterName } from '../../script.js';
+import { extension_prompt_roles, extension_prompt_types } from '../core/extension-prompts.js';
 import { extension_settings } from '../extensions.js';
 import { getGroupMembers, groups } from '../group-chats.js';
 import { power_user } from '../power-user.js';

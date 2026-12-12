@@ -1,14 +1,16 @@
 import {
-    MAX_INJECTION_DEPTH,
     animation_duration,
     chat_metadata,
     eventSource,
     event_types,
-    extension_prompt_roles,
-    extension_prompt_types,
     saveSettingsDebounced,
     this_chid,
 } from '../script.js';
+import {
+    MAX_INJECTION_DEPTH,
+    extension_prompt_roles,
+    extension_prompt_types,
+} from './core/extension-prompts.js';
 import { selected_group } from './group-chats.js';
 import { extension_settings, getContext, saveMetadataDebounced } from './extensions.js';
 import { getCharaFilename, debounce, delay } from './utils.js';

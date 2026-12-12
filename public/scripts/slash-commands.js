@@ -18,8 +18,6 @@ import {
     duplicateCharacter,
     eventSource,
     event_types,
-    extension_prompt_roles,
-    extension_prompt_types,
     extractMessageBias,
     generateQuietPrompt,
     generateRaw,
@@ -64,6 +62,7 @@ import {
     updateMessageElement,
     updateSwipeCounter,
 } from '../script.js';
+import { extension_prompt_roles, extension_prompt_types } from './core/extension-prompts.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { SlashCommandParserError } from './slash-commands/SlashCommandParserError.js';
 import { getMessageTimeStamp, isMobile } from './RossAscends-mods.js';
