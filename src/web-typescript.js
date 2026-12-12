@@ -9,6 +9,7 @@ const typeScriptEntries = [
     path.join(publicDirectory, 'scripts/core/extension-prompts.ts'),
     path.join(publicDirectory, 'scripts/core/array-slash-command-values.ts'),
     path.join(publicDirectory, 'scripts/core/openai-example-parser.ts'),
+    path.join(publicDirectory, 'scripts/core/world-info-character-book.ts'),
 ];
 
 export async function compileWebTypeScriptModules() {
