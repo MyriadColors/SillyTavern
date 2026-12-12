@@ -12,7 +12,7 @@
         "public/global.d.ts",
         "public/scripts/core/extension-prompts.js",
         "public/scripts/core/openai-example-parser.js",
-        "public/scripts/core/collapse-newlines.js",
+        "public/scripts/core/collapse-newlines.ts",
         "public/scripts/core/array-slash-command-values.js",
         "public/scripts/core/world-info-character-book.js",
         "public/scripts/core/message-sound.ts",

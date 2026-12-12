@@ -5,6 +5,7 @@ import { serverDirectory } from './server-directory.js';
 const publicDirectory = path.join(serverDirectory, 'public');
 const typeScriptEntries = [
     path.join(publicDirectory, 'scripts/core/message-sound.ts'),
+    path.join(publicDirectory, 'scripts/core/collapse-newlines.ts'),
 ];
 
 export async function compileWebTypeScriptModules() {
