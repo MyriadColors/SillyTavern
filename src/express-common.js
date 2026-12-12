@@ -1,8 +1,10 @@
+// @ts-check
 import ipaddr from 'ipaddr.js';
 import ipMatching from 'ip-matching';
 import { RateLimiterRes } from 'rate-limiter-flexible';
 import { getConfigValue } from './util.js';
 
+/** @type {import('express').RequestHandler} */
 const noopMiddleware = (_req, _res, next) => next();
 /** @deprecated Do not use. A global middleware is provided at the application level. */
 export const jsonParser = noopMiddleware;
@@ -90,6 +92,7 @@ export function isFirefox(req) {
  * @returns {string[]} The list of valid IP patterns
  */
 export function filterValidIpPatterns(entries, formatLog) {
+    /** @type {string[]} */
     const validEntries = [];
 
     if (!Array.isArray(entries)) {
@@ -101,9 +104,10 @@ export function filterValidIpPatterns(entries, formatLog) {
             // This will throw if the entry is not a valid IP or CIDR
             ipMatching.getMatch(entry);
             validEntries.push(entry);
-        } catch (e) {
+        } catch (error) {
             if (typeof formatLog === 'function') {
-                console.warn(formatLog(entry, e?.message || 'Unknown error'));
+                const message = error instanceof Error ? error.message : 'Unknown error';
+                console.warn(formatLog(entry, message));
             }
         }
     }
@@ -129,9 +133,8 @@ export function retryAfter(response, rateLimit) {
 /**
  * Wraps an async Express route or middleware to catch rejected promises and forward them to next(err).
  * Prevents hanging requests and unhandled rejections across Express 4.
- * @template {(req: import('express').Request, res: import('express').Response, next: import('express').NextFunction) => any} T
- * @param {T} fn Async handler function
- * @returns {T} Wrapped handler function
+ * @param {import('express').RequestHandler} fn Async handler function
+ * @returns {import('express').RequestHandler} Wrapped handler function
  */
 export function asyncHandler(fn) {
     return (req, res, next) => {

@@ -960,7 +960,7 @@ export function getAccountVersion(user) {
 
 /**
  * Middleware to add user data to the request object.
- * @param {SessionRequest} request Request object
+ * @param {import('express').Request} request Request object
  * @param {import('express').Response} response Response object
  * @param {import('express').NextFunction} next Next function
  */

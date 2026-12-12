@@ -1,3 +1,4 @@
+// @ts-check
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -12,7 +13,7 @@ import { tryParse } from '../util.js';
  * @param {import('../users.js').UserDirectoryList} directories User directories
  * @param {string} worldInfoName Name of the World Info file
  * @param {boolean} allowDummy If true, returns an empty object if the file doesn't exist
- * @returns {object} World Info file contents
+ * @returns {object|null} World Info file contents, or null when no file is requested and dummy output is disabled
  */
 export function readWorldInfoFile(directories, worldInfoName, allowDummy) {
     const dummyObject = allowDummy ? { entries: {} } : null;
@@ -47,8 +48,11 @@ router.post('/list', async (request, response) => {
             try {
                 const filePath = path.join(request.user.directories.worlds, file.name);
                 const fileContents = await fs.promises.readFile(filePath, 'utf8');
-                const fileContentsParsed = tryParse(fileContents) || {};
-                const fileExtensions = fileContentsParsed?.extensions || {};
+                const parsed = tryParse(fileContents);
+                const fileContentsParsed = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+                    ? /** @type {Record<string, unknown>} */ (parsed)
+                    : {};
+                const fileExtensions = fileContentsParsed.extensions || {};
                 const fileNameWithoutExt = path.parse(file.name).name;
                 const fileData = {
                     file_id: fileNameWithoutExt,

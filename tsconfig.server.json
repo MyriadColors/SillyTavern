@@ -11,6 +11,12 @@
     "include": [
         "backup.ts",
         "index.d.ts",
+        "src/arena-models.js",
+        "src/express-common.js",
+        "src/server-configuration.js",
+        "src/server-middleware.js",
+        "src/server-routes.js",
+        "src/endpoints/worldinfo.js",
         "src/**/*.d.ts"
     ],
     "exclude": [

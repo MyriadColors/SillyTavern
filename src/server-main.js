@@ -1,22 +1,11 @@
 // native node modules
 import fs from 'node:fs';
 import path from 'node:path';
-import util from 'node:util';
 import net from 'node:net';
-import dns from 'node:dns';
 import process from 'node:process';
-import http from 'node:http';
-import https from 'node:https';
 
-import cors from 'cors';
 import { csrfSync } from 'csrf-sync';
 import express from 'express';
-import compression from 'compression';
-import cookieSession from 'cookie-session';
-import multer from 'multer';
-import responseTime from 'response-time';
-import helmet from 'helmet';
-import bodyParser from 'body-parser';
 
 // local library imports
 import './fetch-patch.js';
@@ -26,33 +15,21 @@ import { serverEvents, EVENT_NAMES } from './server-events.js';
 import { loadPlugins } from './plugin-loader.js';
 import {
     initUserStorage,
-    getCookieSecret,
-    getCookieSessionName,
     ensurePublicDirectoriesExist,
     getUserDirectoriesList,
     migrateSystemPrompts,
     migrateUserData,
-    requireLoginMiddleware,
-    setUserDataMiddleware,
-    shouldRedirectToLogin,
     cleanUploads,
-    getSessionCookieAge,
     verifySecuritySettings,
-    loginPageMiddleware,
     migratePublicOverrides,
 } from './users.js';
 
-import getBundlerServeMiddleware from './middleware/bundler-serve.js';
-import basicAuthMiddleware from './middleware/basicAuth.js';
-import getWhitelistMiddleware from './middleware/whitelist.js';
-import accessLoggerMiddleware, { getAccessLogPath, migrateAccessLog } from './middleware/accessLogWriter.js';
-import multerMonkeyPatch from './middleware/multerMonkeyPatch.js';
+import { getAccessLogPath, migrateAccessLog } from './middleware/accessLogWriter.js';
 import initRequestProxy from './request-proxy.js';
 import initPrivateRequestFilter from './private-request-filter.js';
-import cacheBuster from './middleware/cacheBuster.js';
-import corsProxyMiddleware from './middleware/corsProxy.js';
-import hostWhitelistMiddleware from './middleware/hostWhitelist.js';
-import userCssMiddleware from './middleware/userCss.js';
+import { configureServerRuntime, setDnsResolutionOrder } from './server-configuration.js';
+import { registerServerMiddleware } from './server-middleware.js';
+import { registerServerRoutes } from './server-routes.js';
 import {
     getVersion,
     color,
@@ -63,16 +40,13 @@ import {
     setWindowTitle,
     getConfigValue,
 } from './util.js';
-import { UPLOADS_DIRECTORY } from './constants.js';
-
 // Routers
-import { router as usersPublicRouter } from './endpoints/users-public.js';
 import { init as statsInit, onExit as statsOnExit } from './endpoints/stats.js';
 import { checkForNewContent } from './endpoints/content-manager.js';
 import { init as settingsInit } from './endpoints/settings.js';
 import { initGooglePricing } from './google-pricing.js';
 import { initPricingHub } from './pricing-hub.js';
-import { redirectDeprecatedEndpoints, ServerStartup, setupPrivateEndpoints } from './server-startup.js';
+import { ServerStartup } from './server-startup.js';
 import { diskCache } from './endpoints/characters.js';
 import { migrateFlatSecrets } from './endpoints/secrets.js';
 import { migrateGroupChatsMetadataFormat } from './endpoints/groups.js';
@@ -85,85 +59,12 @@ if (process.versions && process.versions.node && process.versions.node.match(/20
     if (net.setDefaultAutoSelectFamily) net.setDefaultAutoSelectFamily(false);
 }
 
-// Unrestrict console logs display limit
-util.inspect.defaultOptions.maxArrayLength = null;
-util.inspect.defaultOptions.maxStringLength = null;
-util.inspect.defaultOptions.depth = 4;
-
 /** @type {import('./command-line.js').CommandLineArguments} */
 const cliArgs = globalThis.COMMAND_LINE_ARGS;
-
-if (!cliArgs.enableIPv6 && !cliArgs.enableIPv4) {
-    console.error('error: You can\'t disable all internet protocols: at least IPv6 or IPv4 must be enabled.');
-    process.exit(1);
-}
-
-// Set keep-alive preference for all HTTP/HTTPS requests.
-http.globalAgent = new http.Agent({ keepAlive: cliArgs.enableKeepAlive });
-https.globalAgent = new https.Agent({ keepAlive: cliArgs.enableKeepAlive });
+configureServerRuntime(cliArgs);
 
 const app = express();
-app.use(helmet({
-    contentSecurityPolicy: false,
-}));
-app.use(compression({ level: 1 }));
-app.use(responseTime());
-
-app.use(bodyParser.json({ limit: '500mb' }));
-app.use(bodyParser.urlencoded({ extended: true, limit: '500mb' }));
-
-// CORS Settings //
-const corsEnabled = getConfigValue('cors.enabled', true, 'boolean');
-if (corsEnabled) {
-    const corsOrigin = getConfigValue('cors.origin', 'null');
-    const corsMethods = getConfigValue('cors.methods', ['OPTIONS']);
-    const corsAllowedHeaders = getConfigValue('cors.allowedHeaders', []);
-    const corsExposedHeaders = getConfigValue('cors.exposedHeaders', []);
-    const corsCredentials = getConfigValue('cors.credentials', false, 'boolean');
-    const corsMaxAge = getConfigValue('cors.maxAge', null, 'number');
-
-    /** @type {cors.CorsOptions} */
-    const corsOptions = {
-        origin: corsOrigin,
-        methods: corsMethods,
-        credentials: corsCredentials,
-    };
-    if (Array.isArray(corsAllowedHeaders) && corsAllowedHeaders.length > 0) {
-        corsOptions.allowedHeaders = corsAllowedHeaders;
-    }
-    if (Array.isArray(corsExposedHeaders) && corsExposedHeaders.length > 0) {
-        corsOptions.exposedHeaders = corsExposedHeaders;
-    }
-    if (corsMaxAge !== null && Number.isInteger(corsMaxAge)) {
-        corsOptions.maxAge = corsMaxAge;
-    }
-    app.use(cors(corsOptions));
-}
-
-if (cliArgs.listen && cliArgs.basicAuthMode) {
-    app.use(basicAuthMiddleware);
-}
-
-if (cliArgs.whitelistMode) {
-    const whitelistMiddleware = await getWhitelistMiddleware();
-    app.use(whitelistMiddleware);
-}
-
-app.use(hostWhitelistMiddleware);
-
-if (cliArgs.listen) {
-    app.use(accessLoggerMiddleware());
-}
-
-app.use(cookieSession({
-    name: getCookieSessionName(),
-    sameSite: 'lax',
-    httpOnly: true,
-    maxAge: getSessionCookieAge(),
-    secret: getCookieSecret(globalThis.DATA_ROOT),
-}));
-
-app.use(setUserDataMiddleware);
+await registerServerMiddleware(app, cliArgs);
 
 // CSRF Protection //
 if (!cliArgs.disableCsrf) {
@@ -211,73 +112,7 @@ if (!cliArgs.disableCsrf) {
     });
 }
 
-// Static files
-// Host index page
-app.get('/', cacheBuster.middleware, (request, response) => {
-    if (shouldRedirectToLogin(request)) {
-        const query = request.url.split('?')[1];
-        const redirectUrl = query ? `/login?${query}` : '/login';
-        return response.redirect(redirectUrl);
-    }
-
-    return response.sendFile('index.html', { root: path.join(serverDirectory, 'public') });
-});
-
-// Callback endpoint for OAuth PKCE flows (e.g. OpenRouter)
-app.get('/callback/:source?', (request, response) => {
-    const source = request.params.source;
-    const query = request.url.split('?')[1];
-    const searchParams = new URLSearchParams();
-    source && searchParams.set('source', source);
-    query && searchParams.set('query', query);
-    const path = `/?${searchParams.toString()}`;
-    return response.redirect(307, path);
-});
-
-// Host login page
-app.get('/login', loginPageMiddleware);
-
-// Host frontend assets
-const bundlerMiddleware = getBundlerServeMiddleware();
-app.use(bundlerMiddleware);
-app.use(userCssMiddleware);
-app.use(express.static(path.join(serverDirectory, 'public'), {}));
-
-// Public API
-app.use('/api/users', usersPublicRouter);
-
-// Everything below this line requires authentication
-app.use(requireLoginMiddleware);
-app.post('/api/ping', (request, response) => {
-    if (request.query.extend && request.session) {
-        request.session.touch = Date.now();
-    }
-
-    response.sendStatus(204);
-});
-
-if (cliArgs.enableCorsProxy) {
-    app.use('/proxy/:url(*)', corsProxyMiddleware);
-} else {
-    app.use('/proxy/:url(*)', async (_, res) => {
-        const message = 'CORS proxy is disabled. Enable it in config.yaml or use the --corsProxy flag.';
-        console.log(message);
-        res.status(404).send(message);
-    });
-}
-
-// File uploads
-const uploadsPath = path.join(cliArgs.dataRoot, UPLOADS_DIRECTORY);
-app.use(multer({ dest: uploadsPath, limits: { fieldSize: 500 * 1024 * 1024 } }).single('avatar'));
-app.use(multerMonkeyPatch);
-
-app.get('/version', async function (_, response) {
-    const data = await getVersion();
-    response.send(data);
-});
-
-redirectDeprecatedEndpoints(app);
-setupPrivateEndpoints(app);
+const bundlerMiddleware = registerServerRoutes(app, cliArgs);
 
 /**
  * Tasks that need to be run before the server starts listening.
@@ -479,26 +314,9 @@ function apply404Middleware() {
     });
 }
 
-/**
- * Sets the DNS resolution order based on the command line arguments.
- */
-function setDnsResolutionOrder() {
-    try {
-        if (cliArgs.dnsPreferIPv6) {
-            dns.setDefaultResultOrder('ipv6first');
-            console.log('Preferring IPv6 for DNS resolution');
-        } else {
-            dns.setDefaultResultOrder('ipv4first');
-            console.log('Preferring IPv4 for DNS resolution');
-        }
-    } catch (error) {
-        console.warn('Failed to set DNS resolution order. Possibly unsupported in this Node version.');
-    }
-}
-
 // User storage module needs to be initialized before starting the server
 initUserStorage(globalThis.DATA_ROOT)
-    .then(setDnsResolutionOrder)
+    .then(() => setDnsResolutionOrder(cliArgs))
     .then(ensurePublicDirectoriesExist)
     .then(migrateUserData)
     .then(migrateSystemPrompts)

@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Arena model capability registry.
  *
