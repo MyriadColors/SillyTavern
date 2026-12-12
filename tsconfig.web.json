@@ -1,0 +1,19 @@
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "strict": true,
+        "strictNullChecks": true,
+        "noUncheckedIndexedAccess": false,
+        "allowJs": true,
+        "checkJs": false,
+        "noEmit": true
+    },
+    "include": [
+        "public/global.d.ts"
+    ],
+    "exclude": [
+        "node_modules",
+        "data",
+        "backups"
+    ]
+}

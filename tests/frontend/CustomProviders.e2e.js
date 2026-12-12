@@ -68,8 +68,11 @@ async function openCustom(page) {
     });
     await page.evaluate(async endpoint => {
         const fixture = await import('/scripts/extensions/third-party/custom-provider-extension/index.js');
-        fixture.configure(`${endpoint}/a/v1`, `${endpoint}/b/v1`);
         const context = SillyTavern.getContext();
+        if (context.customProviders.apiVersion !== 1) {
+            throw new Error('Custom provider API version 1 is not available to extensions.');
+        }
+        fixture.configure(`${endpoint}/a/v1`, `${endpoint}/b/v1`);
         await context.executeSlashCommandsWithOptions('/api custom');
         $('#rm_api_block').removeClass('closedDrawer').addClass('openDrawer').show();
     }, root);
