@@ -14,7 +14,7 @@ export const CUSTOM_CREDENTIAL_KEYS = Object.freeze([
     'openai', 'claude', 'openrouter', 'ai21', 'makersuite', 'vertexai', 'mistralai',
     'custom', 'cohere', 'perplexity', 'groq', 'chutes', 'electronhub', 'nanogpt',
     'deepseek', 'aimlapi', 'xai', 'fireworks', 'minimax', 'moonshot', 'cometapi',
-    'azure_openai', 'zai', 'siliconflow', 'pollinations', 'workers_ai', 'digitalocean',
+    'azure_openai', 'zai', 'siliconflow', 'pollinations', 'workers_ai', 'digitalocean', 'arena',
 ].map(name => `api_key_${name}`));
 
 const postProcessing = ['', 'merge', 'merge_tools', 'semi', 'semi_tools', 'strict', 'strict_tools', 'single'];

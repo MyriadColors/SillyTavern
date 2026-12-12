@@ -81,7 +81,8 @@ import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { t } from './i18n.js';
 import { ToolManager } from './tool-calling.js';
 import { accountStorage } from './util/AccountStorage.js';
-import { COMETAPI_IGNORE_PATTERNS, IGNORE_SYMBOL, MEDIA_DISPLAY, MEDIA_TYPE } from './constants.js';
+import { ARENA_DEFAULT_MODEL, ARENA_ROUTER_MODEL, COMETAPI_IGNORE_PATTERNS, IGNORE_SYMBOL, MEDIA_DISPLAY, MEDIA_TYPE } from './constants.js';
+import { buildEmptyReplyMessage, EmptyCompletionError, isLengthTruncatedWithoutText, resolveArenaEffort } from './arena-reasoning.js';
 import { syncNanoGptProvidersForModel, syncOpenRouterProvidersForModel, updateNanoGptProvidersWarning, updateOpenRouterProvidersWarning } from './textgen-models.js';
 
 export {
@@ -203,6 +204,7 @@ export const chat_completion_sources = {
     WORKERS_AI: 'workers_ai',
     MINIMAX: 'minimax',
     DIGITALOCEAN: 'digitalocean',
+    ARENA: 'arena',
 };
 
 const character_names_behavior = {
@@ -361,6 +363,7 @@ export const settingsToUpdate = {
     workers_ai_model: ['#model_workers_ai_select', 'workers_ai_model', false, true],
     workers_ai_account_id: ['#workers_ai_account_id', 'workers_ai_account_id', false, true],
     digitalocean_model: ['#model_digitalocean_select', 'digitalocean_model', false, true],
+    arena_model: ['#model_arena_select', 'arena_model', false, true],
     openai_max_context: ['#openai_max_context', 'openai_max_context', false, false],
     openai_max_tokens: ['#openai_max_tokens', 'openai_max_tokens', false, false],
     names_behavior: ['#names_behavior', 'names_behavior', false, false],
@@ -471,6 +474,7 @@ const default_settings = {
     workers_ai_model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
     workers_ai_account_id: '',
     digitalocean_model: 'llama3.3-70b-instruct',
+    arena_model: '',
     azure_base_url: '',
     azure_deployment_name: '',
     azure_api_version: '2024-02-15-preview',
@@ -1799,6 +1803,8 @@ export function getChatCompletionModel(settings = null) {
             return settings.workers_ai_model;
         case chat_completion_sources.DIGITALOCEAN:
             return settings.digitalocean_model;
+        case chat_completion_sources.ARENA:
+            return settings.arena_model;
         default:
             console.error(`Unknown chat completion source: ${source}`);
             return '';
@@ -2494,6 +2500,57 @@ function saveModelList(data) {
         $('#model_digitalocean_select').val(oai_settings.digitalocean_model).trigger('change');
     }
 
+    if (oai_settings.chat_completion_source === chat_completion_sources.ARENA) {
+        arenaReasoningByModel.clear();
+        model_list.forEach((model) => {
+            if (model && typeof model.id === 'string') {
+                arenaReasoningByModel.set(model.id, model.arena_reasoning ?? null);
+            }
+        });
+
+        const routerModel = model_list.find(model => model.id === ARENA_ROUTER_MODEL);
+        const directModels = sortModelsBy(
+            model_list.filter(model => model.id && model.id !== ARENA_ROUTER_MODEL),
+            oai_settings.sort_models,
+            chat_completion_sources.ARENA,
+        );
+        const directModelIds = directModels.map(model => model.id);
+
+        $('#model_arena_select').empty();
+
+        if (routerModel) {
+            $('#model_arena_select').append(
+                $('<option>', {
+                    value: ARENA_ROUTER_MODEL,
+                    text: t`Arena Router (auto)`,
+                }));
+        }
+
+        directModels.forEach((model) => {
+            $('#model_arena_select').append(
+                $('<option>', {
+                    value: model.id,
+                    text: model.name || model.id,
+                }));
+        });
+
+        const savedModelIsAvailable = Boolean(oai_settings.arena_model)
+            && model_list.some(model => model.id === oai_settings.arena_model);
+        let selectedModel = savedModelIsAvailable ? oai_settings.arena_model : '';
+
+        if (!selectedModel && ARENA_DEFAULT_MODEL && directModelIds.includes(ARENA_DEFAULT_MODEL)) {
+            selectedModel = ARENA_DEFAULT_MODEL;
+        }
+
+        if (!selectedModel) {
+            selectedModel = directModelIds[0] ?? (routerModel ? ARENA_ROUTER_MODEL : '');
+        }
+
+        oai_settings.arena_model = selectedModel;
+        $('#model_arena_select').val(selectedModel).trigger('change');
+        updateArenaReasoningControls();
+    }
+
     if (oai_settings.chat_completion_source === chat_completion_sources.COMETAPI) {
         $('#model_cometapi_select').empty();
 
@@ -2636,6 +2693,18 @@ function sortModelsBy(data, property, source) {
                     return a?.id && b?.id ? a.id.localeCompare(b.id) : 0;
                 }
             });
+        case chat_completion_sources.ARENA:
+            return data.sort((a, b) => {
+                if (property === 'context_length') {
+                    return (b.context_length || 0) - (a.context_length || 0);
+                } else if (property === 'pricing.input' || property === 'pricing.prompt') {
+                    return parseFloat(a.pricing?.input || 0) - parseFloat(b.pricing?.input || 0);
+                } else if (property === 'pricing.output' || property === 'pricing.completion') {
+                    return parseFloat(a.pricing?.output || 0) - parseFloat(b.pricing?.output || 0);
+                } else {
+                    return a?.id && b?.id ? a.id.localeCompare(b.id) : 0;
+                }
+            });
         default:
             return data;
     }
@@ -2710,14 +2779,54 @@ function groupModelsByVendor(array, source) {
 }
 
 /**
+ * Server-annotated reasoning capability per Arena model id.
+ * @type {Map<string, {type?: string, efforts?: string[], canDisable?: boolean}|null>}
+ */
+const arenaReasoningByModel = new Map();
+
+/**
+ * Enables only the effort levels the selected Arena model advertises.
+ * Restores every level for other sources. The select is never removed, so
+ * switching models or sources brings the options back.
+ * @returns {void}
+ */
+function updateArenaReasoningControls() {
+    const isArena = oai_settings.chat_completion_source === chat_completion_sources.ARENA;
+    const descriptor = isArena ? (arenaReasoningByModel.get(oai_settings.arena_model) ?? null) : null;
+    const efforts = Array.isArray(descriptor?.efforts) ? descriptor.efforts : [];
+
+    $('#openai_reasoning_effort').find('option').each(function () {
+        const value = String($(this).val() ?? '');
+        let enabled = true;
+        if (isArena) {
+            if (value === reasoning_effort_types.auto) {
+                enabled = true;
+            } else if (value === reasoning_effort_types.min) {
+                enabled = efforts.length > 0;
+            } else {
+                enabled = efforts.includes(value);
+            }
+        }
+        $(this).prop('disabled', !enabled);
+    });
+
+    $('#arena_reasoning_note').toggle(isArena && descriptor === null);
+}
+
+/**
  * Get the reasoning effort from chat completion settings
  * @param {ChatCompletionSettings} settings Chat completion settings
  * @param {string} model Model name (optional, used for ElectronHub)
- * @returns {string} Reasoning effort, if present
+ * @returns {string|undefined} Reasoning effort, if present
  */
 function getReasoningEffort(settings = null, model = null) {
     settings = settings ?? oai_settings;
     model = model ?? getChatCompletionModel(settings);
+
+    if (settings.chat_completion_source === chat_completion_sources.ARENA) {
+        const descriptor = arenaReasoningByModel.get(model) ?? null;
+        return resolveArenaEffort(settings.reasoning_effort, descriptor, model);
+    }
 
     // These sources expect the effort as string.
     const reasoningEffortSources = [
@@ -2934,6 +3043,7 @@ export async function createGenerationParameters(settings, model, type, messages
         chat_completion_sources.ZAI,
         chat_completion_sources.MOONSHOT,
         chat_completion_sources.DIGITALOCEAN,
+        chat_completion_sources.ARENA,
     ];
 
     // Sources that support logprobs
@@ -3357,7 +3467,7 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } =
             let text = '';
             const swipes = [];
             const toolCalls = [];
-            const state = { reasoning: '', images: [], signature: '', toolSignatures: {} };
+            const state = { reasoning: '', images: [], signature: '', toolSignatures: {}, finishReason: null, usage: null };
             while (true) {
                 const { done, value } = await reader.read();
                 if (done) return;
@@ -3365,6 +3475,14 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } =
                 if (rawData === '[DONE]') return;
                 tryParseStreamingError(response, rawData);
                 const parsed = JSON.parse(rawData);
+
+                if (Array.isArray(parsed?.choices) && typeof parsed.choices[0]?.finish_reason === 'string') {
+                    state.finishReason = parsed.choices[0].finish_reason;
+                }
+
+                if (parsed?.usage && typeof parsed.usage === 'object') {
+                    state.usage = parsed.usage;
+                }
 
                 if (canMultiSwipe && Array.isArray(parsed?.choices) && parsed?.choices?.[0]?.index > 0) {
                     const swipeIndex = parsed.choices[0].index - 1;
@@ -3389,6 +3507,21 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } =
             const message = getChatCompletionErrorMessage(data, response);
             toastr.error(message, t`API returned an error`);
             throw new Error(message);
+        }
+
+        const completion = Array.isArray(data?.choices) ? data.choices[0] : null;
+        if (isLengthTruncatedWithoutText({
+            finishReason: completion?.finish_reason,
+            text: completion?.message?.content,
+            toolCalls: completion?.message?.tool_calls,
+        })) {
+            const details = {
+                completionTokens: data?.usage?.completion_tokens,
+                reasoningTokens: data?.usage?.completion_tokens_details?.reasoning_tokens,
+                maxTokens: oai_settings.openai_max_tokens,
+                maxContext: oai_settings.openai_max_context,
+            };
+            throw new EmptyCompletionError(buildEmptyReplyMessage(details), details);
         }
 
         if (type !== 'quiet') {
@@ -3485,12 +3618,19 @@ export function getStreamingReply(data, state, { chatCompletionSource = null, ov
             }
         });
         return data.choices?.[0]?.delta?.content ?? data.choices?.[0]?.message?.content ?? data.choices?.[0]?.text ?? '';
-    } else if ([chat_completion_sources.CUSTOM, chat_completion_sources.POLLINATIONS, chat_completion_sources.AIMLAPI, chat_completion_sources.MOONSHOT, chat_completion_sources.COMETAPI, chat_completion_sources.ELECTRONHUB, chat_completion_sources.NANOGPT, chat_completion_sources.ZAI, chat_completion_sources.SILICONFLOW, chat_completion_sources.CHUTES, chat_completion_sources.WORKERS_AI, chat_completion_sources.DIGITALOCEAN, chat_completion_sources.FIREWORKS].includes(chat_completion_source)) {
+    } else if ([chat_completion_sources.CUSTOM, chat_completion_sources.POLLINATIONS, chat_completion_sources.AIMLAPI, chat_completion_sources.MOONSHOT, chat_completion_sources.COMETAPI, chat_completion_sources.ELECTRONHUB, chat_completion_sources.NANOGPT, chat_completion_sources.ZAI, chat_completion_sources.SILICONFLOW, chat_completion_sources.CHUTES, chat_completion_sources.WORKERS_AI, chat_completion_sources.DIGITALOCEAN, chat_completion_sources.ARENA, chat_completion_sources.FIREWORKS].includes(chat_completion_source)) {
         if (show_thoughts) {
-            state.reasoning +=
+            const reasoningDelta =
                 data.choices?.filter(x => x?.delta?.reasoning_content)?.[0]?.delta?.reasoning_content ??
                 data.choices?.filter(x => x?.delta?.reasoning)?.[0]?.delta?.reasoning ??
                 '';
+            state.reasoning += reasoningDelta;
+            if (!reasoningDelta && chat_completion_source === chat_completion_sources.ARENA) {
+                state.reasoning += (data?.choices?.[0]?.delta?.reasoning_details || [])
+                    .filter(detail => detail?.type === 'reasoning.text' && typeof detail.text === 'string')
+                    .map(detail => detail.text)
+                    .join('');
+            }
         }
         return data.choices?.[0]?.delta?.content ?? data.choices?.[0]?.message?.content ?? data.choices?.[0]?.text ?? '';
     } else if (chat_completion_source === chat_completion_sources.MISTRALAI) {
@@ -4735,6 +4875,7 @@ async function getStatusOpen() {
         chat_completion_sources.ZAI,
         chat_completion_sources.MOONSHOT,
         chat_completion_sources.DIGITALOCEAN,
+        chat_completion_sources.ARENA,
     ];
     if (oai_settings.reverse_proxy && validateProxySources.includes(oai_settings.chat_completion_source)) {
         await validateReverseProxy();
@@ -5978,6 +6119,16 @@ async function onModelChange() {
         calculateDigitalOceanCost();
     }
 
+    if ($(this).is('#model_arena_select')) {
+        if (!value || !hasModelsLoaded) {
+            console.debug('Null Arena model selected. Ignoring.');
+            return;
+        }
+        console.log('Arena model changed to', value);
+        oai_settings.arena_model = value;
+        updateArenaReasoningControls();
+    }
+
     if ([chat_completion_sources.MAKERSUITE, chat_completion_sources.VERTEXAI].includes(oai_settings.chat_completion_source)) {
         const contextSize = getGeminiMaxContext(value, oai_settings.max_context_unlocked);
         const maxTemp = getGeminiMaxTemp(value);
@@ -6155,6 +6306,23 @@ async function onModelChange() {
 
     if (oai_settings.chat_completion_source === chat_completion_sources.POLLINATIONS) {
         if (oai_settings.max_context_unlocked) {
+            $('#openai_max_context').attr('max', unlocked_max);
+        } else {
+            $('#openai_max_context').attr('max', max_128k);
+        }
+
+        oai_settings.openai_max_context = Math.min(Number($('#openai_max_context').attr('max')), oai_settings.openai_max_context);
+        $('#openai_max_context').val(oai_settings.openai_max_context).trigger('input');
+        $('#temp_openai').attr('max', oai_max_temp).val(oai_settings.temp_openai).trigger('input');
+    }
+
+    if (oai_settings.chat_completion_source === chat_completion_sources.ARENA) {
+        const selectedModel = model_list.find(model => model.id === oai_settings.arena_model);
+        const modelContext = Number(selectedModel?.context_length);
+
+        if (Number.isFinite(modelContext) && modelContext > 0) {
+            $('#openai_max_context').attr('max', modelContext);
+        } else if (oai_settings.max_context_unlocked) {
             $('#openai_max_context').attr('max', unlocked_max);
         } else {
             $('#openai_max_context').attr('max', max_128k);
@@ -6353,6 +6521,7 @@ async function onConnectButtonClick(e) {
         [chat_completion_sources.POLLINATIONS]: { key: SECRET_KEYS.POLLINATIONS, selector: '#api_key_pollinations', proxy: false, keyless: oai_settings.pollinations_endpoint === POLLINATIONS_ENDPOINT.ANONYMOUS },
         [chat_completion_sources.WORKERS_AI]: { key: SECRET_KEYS.WORKERS_AI, selector: '#api_key_workers_ai', proxy: false },
         [chat_completion_sources.DIGITALOCEAN]: { key: SECRET_KEYS.DIGITALOCEAN, selector: '#api_key_digitalocean', proxy: true },
+        [chat_completion_sources.ARENA]: { key: SECRET_KEYS.ARENA, selector: '#api_key_arena', proxy: true },
         [chat_completion_sources.MINIMAX]: { key: SECRET_KEYS.MINIMAX, selector: '#api_key_minimax', proxy: false },
     };
 
@@ -6462,6 +6631,8 @@ function toggleChatCompletionForms() {
         $('#model_workers_ai_select').trigger('change');
     } else if (oai_settings.chat_completion_source == chat_completion_sources.DIGITALOCEAN) {
         $('#model_digitalocean_select').trigger('change');
+    } else if (oai_settings.chat_completion_source == chat_completion_sources.ARENA) {
+        $('#model_arena_select').trigger('change');
     }
 
     $('[data-source]').each(function () {
@@ -7708,12 +7879,14 @@ export function initOpenAI() {
         if (customConnectionTransition) {
             oai_settings.chat_completion_source = source;
             toggleChatCompletionForms();
+            updateArenaReasoningControls();
             return;
         }
         cancelStatusCheck('Chat Completion source changed');
         model_list = [];
         oai_settings.chat_completion_source = source;
         toggleChatCompletionForms();
+        updateArenaReasoningControls();
         saveSettingsDebounced();
 
         // A named setup was picked, or the user picked plain Custom, which means the Manual connection.
@@ -8022,6 +8195,13 @@ export function initOpenAI() {
             templateResult: getDigitalOceanModelTemplate,
             matcher: textValueMatcher,
         });
+        $('#model_arena_select').select2({
+            placeholder: t`Select a model`,
+            searchInputPlaceholder: t`Search models...`,
+            searchInputCssClass: 'text_pole',
+            width: '100%',
+            matcher: textValueMatcher,
+        });
         $('#completion_prompt_manager_popup_entry_form_injection_trigger').select2({
             placeholder: t`All types (default)`,
             width: '100%',
@@ -8165,6 +8345,7 @@ export function initOpenAI() {
     $('#model_zai_select').on('change', onModelChange);
     $('#model_workers_ai_select').on('change', onModelChange);
     $('#model_digitalocean_select').on('change', onModelChange);
+    $('#model_arena_select').on('change', onModelChange);
     $('#settings_preset_openai').on('change', onSettingsPresetChange);
     $('#new_oai_preset').on('click', onNewPresetClick);
     $('#delete_oai_preset').on('click', onDeletePresetClick);

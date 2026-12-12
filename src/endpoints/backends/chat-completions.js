@@ -5,6 +5,7 @@ import util from 'node:util';
 import express from 'express';
 import fetch from 'node-fetch';
 import urlJoin from 'url-join';
+import { annotateArenaModels, resolveArenaEffort } from '../../arena-models.js';
 import { CustomAuthError, redactCustomKey, resolveCustomAuth } from '../../custom-auth.js';
 
 import {
@@ -105,6 +106,7 @@ const API_MINIMAX_CN = 'https://api.minimaxi.com/v1';
 const API_OPENROUTER = 'https://openrouter.ai/api/v1';
 const API_WORKERS_AI = 'https://api.cloudflare.com/client/v4/accounts';
 const API_DIGITALOCEAN = 'https://inference.do-ai.run/v1';
+const API_ARENA = 'https://api.arena.ai/v1';
 
 /**
  * Module-scoped Claude caching configuration values.
@@ -1816,6 +1818,64 @@ async function sendAzureOpenAIRequest(request, response) {
     }
 }
 
+/**
+ * Converts an upstream error body into a single-line, markup-free message so that
+ * provider-specific rejections reach the user instead of a bare status text.
+ * Markup is dropped with a character scan because regular expressions are not used
+ * anywhere in this codebase.
+ * @param {string} text Raw upstream response body
+ * @returns {string} Sanitized message, empty when nothing usable remains
+ */
+function sanitizeUpstreamErrorText(text) {
+    if (typeof text !== 'string' || !text) {
+        return '';
+    }
+
+    let stripped = '';
+    let index = 0;
+
+    while (index < text.length) {
+        const character = text[index];
+
+        if (character === '<') {
+            const closing = text.indexOf('>', index + 1);
+            if (closing !== -1) {
+                index = closing + 1;
+                continue;
+            }
+        }
+
+        stripped += character;
+        index++;
+    }
+
+    let message = '';
+    let previousWasWhitespace = false;
+
+    for (const character of stripped) {
+        const isWhitespace = character === ' ' || character === '\n' || character === '\r' || character === '\t';
+
+        if (!isWhitespace) {
+            message += character;
+            previousWasWhitespace = false;
+            continue;
+        }
+
+        if (!previousWasWhitespace && message.length > 0) {
+            message += ' ';
+        }
+        previousWasWhitespace = true;
+    }
+
+    message = message.trim();
+
+    if (message.length > 300) {
+        message = message.slice(0, 300).trimEnd() + '…';
+    }
+
+    return message;
+}
+
 export const router = express.Router();
 
 router.post('/status', async function (request, statusResponse) {
@@ -2117,6 +2177,10 @@ router.post('/status', async function (request, statusResponse) {
             apiUrl = new URL(request.body.reverse_proxy || API_DIGITALOCEAN).toString();
             apiKey = request.body.reverse_proxy ? request.body.proxy_password : readSecret(request.user.directories, SECRET_KEYS.DIGITALOCEAN, request.body.secret_id);
             headers = {};
+        } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.ARENA) {
+            apiUrl = new URL(request.body.reverse_proxy || API_ARENA).toString();
+            apiKey = request.body.reverse_proxy ? request.body.proxy_password : readSecret(request.user.directories, SECRET_KEYS.ARENA, request.body.secret_id);
+            headers = {};
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.WORKERS_AI) {
             apiKey = readSecret(request.user.directories, SECRET_KEYS.WORKERS_AI, request.body.secret_id);
 
@@ -2214,6 +2278,10 @@ router.post('/status', async function (request, statusResponse) {
                     const pricing = model?.id && DIGITALOCEAN_PRICES[model.id];
                     return pricing ? { ...model, pricing: { ...pricing } } : model;
                 });
+            }
+
+            if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.ARENA) {
+                annotateArenaModels(data);
             }
 
             statusResponse.send(data);
@@ -2712,6 +2780,21 @@ router.post('/generate', async function (request, response) {
             if (request.body.json_schema) {
                 setJsonObjectFormat(bodyParams, request.body.messages, request.body.json_schema);
             }
+        } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.ARENA) {
+            apiUrl = new URL(request.body.reverse_proxy || API_ARENA).toString();
+            apiKey = request.body.reverse_proxy ? request.body.proxy_password : readSecret(request.user.directories, SECRET_KEYS.ARENA, request.body.secret_id);
+            headers = {};
+            bodyParams = {};
+            const arenaEffort = resolveArenaEffort(request.body.model, request.body.reasoning_effort);
+            if (arenaEffort) {
+                bodyParams['reasoning_effort'] = arenaEffort;
+            }
+            if (request.body.stream) {
+                bodyParams['stream_options'] = { include_usage: true };
+            }
+            if (request.body.json_schema) {
+                setJsonObjectFormat(bodyParams, request.body.messages, request.body.json_schema);
+            }
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.WORKERS_AI) {
             apiKey = readSecret(request.user.directories, SECRET_KEYS.WORKERS_AI, request.body.secret_id);
             const accountId = String(request.body.workers_ai_account_id || '').trim();
@@ -2830,7 +2913,7 @@ router.post('/generate', async function (request, response) {
 
         if (request.body.stream) {
             console.info('Streaming request in progress');
-            if (fetchResponse.ok && fetchResponse.body && [CHAT_COMPLETION_SOURCES.OPENROUTER, CHAT_COMPLETION_SOURCES.DIGITALOCEAN].includes(request.body.chat_completion_source)) {
+            if (fetchResponse.ok && fetchResponse.body && [CHAT_COMPLETION_SOURCES.OPENROUTER, CHAT_COMPLETION_SOURCES.DIGITALOCEAN, CHAT_COMPLETION_SOURCES.ARENA].includes(request.body.chat_completion_source)) {
                 let buffer = '';
                 let usage = null;
                 let metadata = null;
@@ -2913,9 +2996,18 @@ router.post('/generate', async function (request, response) {
             const responseText = await fetchResponse.text();
             const errorData = tryParse(responseText);
 
-            const message = fetchResponse.statusText || 'Unknown error occurred';
             const quota_error = fetchResponse.status === 429 && errorData?.error?.type === 'insufficient_quota';
-            console.error('Chat completion request error: ', message, redactCustomKey(customAuth, responseText));
+            const upstreamMessage = typeof errorData?.error?.message === 'string'
+                ? errorData.error.message
+                : typeof errorData?.error === 'string'
+                    ? errorData.error
+                    : typeof errorData?.message === 'string'
+                        ? errorData.message
+                        : responseText;
+            const sanitizedMessage = sanitizeUpstreamErrorText(redactCustomKey(customAuth, upstreamMessage));
+            const message = sanitizedMessage || fetchResponse.statusText || 'Unknown error occurred';
+
+            console.error('Chat completion request error: ', fetchResponse.statusText, redactCustomKey(customAuth, responseText));
 
             if (!response.headersSent) {
                 response.send({ error: { message }, quota_error: quota_error });

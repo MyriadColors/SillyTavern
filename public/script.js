@@ -219,6 +219,7 @@ import {
     applyCharacterTagsToMessageDivs,
 } from './scripts/tags.js';
 import { checkOpenRouterAuth, initSecrets, readSecretState } from './scripts/secrets.js';
+import { EmptyCompletionError, buildEmptyReplyMessage, isLengthTruncatedWithoutText } from './scripts/arena-reasoning.js';
 import { markdownExclusionExt } from './scripts/marked-exclusion.js';
 import { markdownUnderscoreExt } from './scripts/marked-underscore.js';
 import { markedUnderlineExt, markedImgDimensionsExt, markdownSpaceParityExt } from './scripts/marked-extensions.js';
@@ -3618,6 +3619,10 @@ class StreamingProcessor {
         this.force_name2 = forceName2;
         this.isStopped = false;
         this.isFinished = false;
+        /** @type {string|null} */
+        this.finishReason = null;
+        /** @type {Record<string, unknown>|null} */
+        this.usage = null;
         this.generator = this.nullStreamingGeneration;
         this.abortController = new AbortController();
         this.firstMessageText = '...';
@@ -3962,6 +3967,8 @@ class StreamingProcessor {
 
                 this.toolCalls = toolCalls;
                 this.result = text;
+                this.finishReason = state?.finishReason ?? null;
+                this.usage = state?.usage ?? null;
                 this.swipes = Array.from(swipes ?? []);
                 if (logprobs) {
                     this.messageLogprobs.push(...(Array.isArray(logprobs) ? logprobs : [logprobs]));
@@ -5485,6 +5492,27 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
             const isStreamFinished = streamingProcessor && !streamingProcessor.isStopped && streamingProcessor.isFinished;
             const isStreamWithToolCalls = streamingProcessor && Array.isArray(streamingProcessor.toolCalls) && streamingProcessor.toolCalls.length;
+
+            if (isStreamFinished && streamingProcessor && isLengthTruncatedWithoutText({
+                finishReason: streamingProcessor.finishReason,
+                text: streamingProcessor.result,
+                toolCalls: streamingProcessor.toolCalls,
+            })) {
+                const details = {
+                    completionTokens: streamingProcessor.usage?.completion_tokens,
+                    reasoningTokens: streamingProcessor.usage?.completion_tokens_details?.reasoning_tokens,
+                    maxTokens: oai_settings.openai_max_tokens,
+                    maxContext: oai_settings.openai_max_context,
+                };
+                const lastMessage = chat[chat.length - 1];
+                const shouldDeleteMessage = type !== 'swipe' && type !== 'continue'
+                    && ['', '...'].includes(lastMessage?.mes)
+                    && !lastMessage?.extra?.reasoning;
+                if (shouldDeleteMessage) {
+                    await deleteLastMessage();
+                }
+                throw new EmptyCompletionError(buildEmptyReplyMessage(details), details);
+            }
             if (canPerformToolCalls && isStreamFinished && isStreamWithToolCalls) {
                 const lastMessage = chat[chat.length - 1];
                 const hasToolCalls = ToolManager.hasToolCalls(streamingProcessor.toolCalls);
@@ -5666,6 +5694,12 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
      * @throws {Error|object} Re-throws the exception
      */
     function onError(exception) {
+        // An empty, length-truncated reply is a failed generation: it carries its
+        // own user-facing explanation instead of an upstream error object.
+        if (exception instanceof EmptyCompletionError && type !== 'quiet') {
+            toastr.error(exception.message, t`Empty response`, { timeOut: 10000, extendedTimeOut: 20000 });
+        }
+
         // if the response JSON was thrown (novel|textgenerationwebui|kobold), show the error message
         if (typeof exception?.error?.message === 'string') {
             toastr.error(exception.error.message, t`Text generation error`, { timeOut: 10000, extendedTimeOut: 20000 });

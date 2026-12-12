@@ -25,6 +25,17 @@ export const debounce_timeout = {
 export const IGNORE_SYMBOL = Symbol.for('ignore');
 
 /**
+ * Model used by the Arena gateway router, which picks a backend for each request.
+ */
+export const ARENA_ROUTER_MODEL = 'coding-router-preview';
+
+/**
+ * Optional pinned default for the Arena source. Empty means the first non-router model
+ * returned by the Arena model list is selected when no model has been saved yet.
+ */
+export const ARENA_DEFAULT_MODEL = '';
+
+/**
  * Common video file extensions. Should be the same as supported by Gemini.
  * https://ai.google.dev/gemini-api/docs/video-understanding#supported-formats
  */

@@ -213,6 +213,7 @@ export const CHAT_COMPLETION_SOURCES = {
     MINIMAX: 'minimax',
     WORKERS_AI: 'workers_ai',
     DIGITALOCEAN: 'digitalocean',
+    ARENA: 'arena',
 };
 
 /**

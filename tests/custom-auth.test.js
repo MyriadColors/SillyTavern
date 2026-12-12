@@ -185,8 +185,8 @@ test('a key echoed by a failing upstream never reaches the client or the log, st
             upstream.mockResolvedValue({ ok: false, status: 401, statusText: 'Unauthorized', text: async () => echoed, json: async () => ({ error: { message: echoed } }) });
             const text = await (await post('/chat/generate', { ...body, stream })).text();
             expect(text).not.toContain('synthetic-selected');
-            // Only the streaming path passes the upstream text on; the other one answers with the status text.
-            expect(text.includes('[redacted key]')).toBe(stream);
+            // Both paths surface the upstream reason, with the key redacted.
+            expect(text.includes('[redacted key]')).toBe(true);
         }
         upstream.mockRejectedValue(new Error('request to https://provider.test/?key=synthetic-selected failed'));
         const failed = await (await post('/chat/generate', { ...body, stream: true })).text();

@@ -6277,6 +6277,7 @@ function getModelOptions(quiet) {
         { id: 'model_zai_select', api: 'openai', type: chat_completion_sources.ZAI },
         { id: 'model_workers_ai_select', api: 'openai', type: chat_completion_sources.WORKERS_AI },
         { id: 'model_digitalocean_select', api: 'openai', type: chat_completion_sources.DIGITALOCEAN },
+        { id: 'model_arena_select', api: 'openai', type: chat_completion_sources.ARENA },
         { id: 'model_novel_select', api: 'novel', type: null },
         { id: 'horde_model', api: 'koboldhorde', type: null },
     ];

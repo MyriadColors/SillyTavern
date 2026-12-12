@@ -902,6 +902,45 @@ export function getTokenizerModel() {
         }
     }
 
+    if (oai_settings.chat_completion_source == chat_completion_sources.ARENA) {
+        const model = String(oai_settings.arena_model ?? '');
+
+        // The router model reports its backend only after the fact, so it keeps the fallback tokenizer.
+        if (model.includes('claude')) {
+            return claudeTokenizer;
+        }
+        if (model.includes('gpt-4o') || model.includes('gpt-4.1') || model.includes('gpt-5')) {
+            return gpt4oTokenizer;
+        }
+        if (model.includes('gpt-3.5')) {
+            return turboTokenizer;
+        }
+        if (model.includes('gpt-4')) {
+            return gpt4Tokenizer;
+        }
+        if (model.includes('gemini') || model.includes('gemma')) {
+            return gemmaTokenizer;
+        }
+        if (model.includes('llama')) {
+            return llama3Tokenizer;
+        }
+        if (model.includes('mistral') || model.includes('mixtral')) {
+            return mistralTokenizer;
+        }
+        if (model.includes('qwen')) {
+            return qwen2Tokenizer;
+        }
+        if (model.includes('deepseek')) {
+            return deepseekTokenizer;
+        }
+        if (model.includes('command-a')) {
+            return commandATokenizer;
+        }
+        if (model.includes('command-r')) {
+            return commandRTokenizer;
+        }
+    }
+
     // Default to Turbo 3.5
     return turboTokenizer;
 }

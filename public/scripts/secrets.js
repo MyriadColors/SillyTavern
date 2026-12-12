@@ -80,6 +80,7 @@ export const SECRET_KEYS = {
     VOLCENGINE_ACCESS_KEY: 'volcengine_access_key',
     WORKERS_AI: 'api_key_workers_ai',
     DIGITALOCEAN: 'api_key_digitalocean',
+    ARENA: 'api_key_arena',
 };
 
 const FRIENDLY_NAMES = {
@@ -146,6 +147,7 @@ const FRIENDLY_NAMES = {
     [SECRET_KEYS.VOLCENGINE_ACCESS_KEY]: 'Volcengine Access Key',
     [SECRET_KEYS.WORKERS_AI]: 'Cloudflare Workers AI',
     [SECRET_KEYS.DIGITALOCEAN]: 'DigitalOcean',
+    [SECRET_KEYS.ARENA]: 'Arena',
 };
 
 const INPUT_MAP = {
@@ -192,6 +194,7 @@ const INPUT_MAP = {
     [SECRET_KEYS.POLLINATIONS]: '#api_key_pollinations',
     [SECRET_KEYS.WORKERS_AI]: '#api_key_workers_ai',
     [SECRET_KEYS.DIGITALOCEAN]: '#api_key_digitalocean',
+    [SECRET_KEYS.ARENA]: '#api_key_arena',
 };
 
 const getLabel = () => moment().format('L LT');
