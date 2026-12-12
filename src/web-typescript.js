@@ -8,6 +8,7 @@ const typeScriptEntries = [
     path.join(publicDirectory, 'scripts/core/collapse-newlines.ts'),
     path.join(publicDirectory, 'scripts/core/extension-prompts.ts'),
     path.join(publicDirectory, 'scripts/core/array-slash-command-values.ts'),
+    path.join(publicDirectory, 'scripts/core/openai-example-parser.ts'),
 ];
 
 export async function compileWebTypeScriptModules() {
