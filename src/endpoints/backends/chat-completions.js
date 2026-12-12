@@ -73,6 +73,7 @@ import { fetchGoogleModels, getVertexFullContentUrl, GoogleModelsHttpError, norm
 import { DIGITALOCEAN_PRICES } from '../../digitalocean-pricing.js';
 import { logGoogleCost } from '../../google-pricing.js';
 import { logRequestCost } from '../../pricing-hub.js';
+import { addClientNameHeaders } from '../../additional-headers.js';
 
 const API_OPENAI = 'https://api.openai.com/v1';
 const API_CLAUDE = 'https://api.anthropic.com/v1';
@@ -1846,6 +1847,7 @@ router.post('/status', async function (request, statusResponse) {
             apiKey = customAuth?.key ?? readSecret(request.user.directories, SECRET_KEYS.CUSTOM, request.body.secret_id);
             headers = {};
             mergeObjectWithYaml(headers, request.body.custom_include_headers);
+            addClientNameHeaders(headers);
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.COHERE) {
             apiUrl = API_COHERE_V1;
             apiKey = readSecret(request.user.directories, SECRET_KEYS.COHERE, request.body.secret_id);
@@ -2527,6 +2529,7 @@ router.post('/generate', async function (request, response) {
 
             mergeObjectWithYaml(bodyParams, request.body.custom_include_body);
             mergeObjectWithYaml(headers, request.body.custom_include_headers);
+            addClientNameHeaders(headers);
             embedOpenRouterMedia(request.body.messages, { audio: true, video: false });
             if (request.body.json_schema) {
                 bodyParams['response_format'] = {
