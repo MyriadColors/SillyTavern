@@ -589,28 +589,28 @@ This is the second line
             });
         });
 
-        test('rejects invalid identifiers', async ({ page }) => {
+        test('rejects invalid identifiers while preserving the partial syntax tree', async ({ page }) => {
             const { cst, errors } = await runParserAndGetErrors(page, '{{§%€blah}}');
 
-            expect(cst).toBeUndefined();
+            expect(cst).toEqual({ 'Macro.Start': '{{' });
             expect(errors).toHaveLength(1);
             expect(errors[0].name).toBe('NoViableAltException');
         });
 
-        test('rejects incomplete macro forms', async ({ page }) => {
+        test('rejects incomplete macro forms while preserving parsed prefixes', async ({ page }) => {
             for (const input of ['{{user', '{{user::value']) {
                 const { cst, errors } = await runParserAndGetErrors(page, input);
 
-                expect(cst).toBeUndefined();
+                expect(cst).toMatchObject({ 'Macro.Start': '{{', 'Macro.identifier': 'user' });
                 expect(errors).toHaveLength(1);
                 expect(errors[0].name).toBe('MismatchedTokenException');
             }
         });
 
-        test('rejects malformed nested syntax', async ({ page }) => {
+        test('rejects malformed nested syntax while preserving the outer prefix', async ({ page }) => {
             const { cst, errors } = await runParserAndGetErrors(page, '{{inside{{macro}}me}}');
 
-            expect(cst).toBeUndefined();
+            expect(cst).toMatchObject({ 'Macro.Start': '{{', 'Macro.identifier': 'inside' });
             expect(errors).toHaveLength(1);
         });
     });
