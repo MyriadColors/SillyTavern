@@ -18,9 +18,9 @@ Convert one small, stable browser module to TypeScript while preserving the curr
 
 ## Architecture
 
-Add a shared Node-compatible compiler module that exposes an async emit function and can also be invoked as a CLI. It compiles only the allowlisted TypeScript source with `bundle: false`, ESM output, browser platform, and `public/` as the output base so the emitted module retains the source-relative path under `public/dist/`.
+Add a shared Node-compatible compiler module that exposes an async emit function. A separate `.mjs` CLI entrypoint invokes it, keeping top-level `await` out of the module imported by Jest. The compiler processes only the allowlisted TypeScript source with `bundle: false`, ESM output, browser platform, and `public/` as the output base so the emitted module retains the source-relative path under `public/dist/`.
 
-The server awaits this function during pre-listen setup. A Jest `globalSetup` invokes the same function before test modules load, allowing focused tests and direct Jest invocations to import the existing `.js` facade. The root `compile:web-ts` script and CI type-check job invoke the CLI explicitly as a separate build gate.
+The server awaits the shared function during pre-listen setup. A Jest `globalSetup` invokes the same function before test modules load, allowing focused tests and direct Jest invocations to import the existing `.js` facade. The root `compile:web-ts` script and CI type-check job invoke the CLI explicitly as a separate build gate.
 
 The `.js` facade remains at the original URL and re-exports the generated file using a relative `.js` specifier. This keeps `power-user.js` and other browser consumers unchanged. The emitted module is served by the existing static `public/` route.
 

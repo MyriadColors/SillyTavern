@@ -1,0 +1,19 @@
+import esbuild from 'esbuild';
+import path from 'node:path';
+import { serverDirectory } from './server-directory.js';
+
+const publicDirectory = path.join(serverDirectory, 'public');
+const typeScriptEntries = [
+    path.join(publicDirectory, 'scripts/core/message-sound.ts'),
+];
+
+export async function compileWebTypeScriptModules() {
+    await esbuild.build({
+        entryPoints: typeScriptEntries,
+        bundle: false,
+        format: 'esm',
+        outbase: publicDirectory,
+        outdir: path.join(publicDirectory, 'dist'),
+        platform: 'browser',
+    });
+}

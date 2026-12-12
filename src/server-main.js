@@ -10,6 +10,7 @@ import express from 'express';
 // local library imports
 import './fetch-patch.js';
 import { serverDirectory } from './server-directory.js';
+import { compileWebTypeScriptModules } from './web-typescript.js';
 
 import { serverEvents, EVENT_NAMES } from './server-events.js';
 import { loadPlugins } from './plugin-loader.js';
@@ -191,6 +192,9 @@ async function preSetupTasks() {
 
     // Add request proxy.
     initRequestProxy({ enabled: cliArgs.requestProxyEnabled, url: cliArgs.requestProxyUrl, bypass: cliArgs.requestProxyBypass, enableKeepAlive: cliArgs.enableKeepAlive, privateRequestFilterEnabled: requestFilterOptions.enabled });
+
+    // Compile browser TypeScript modules before serving static assets
+    await compileWebTypeScriptModules();
 
     // Wait for frontend libs to compile
     await bundlerMiddleware.runCompiler();

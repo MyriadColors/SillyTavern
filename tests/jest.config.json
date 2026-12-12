@@ -1,5 +1,6 @@
 {
     "verbose": true,
     "transform": {},
-    "testEnvironment": "node"
+    "testEnvironment": "node",
+    "globalSetup": "./web-typescript-global-setup.js"
 }

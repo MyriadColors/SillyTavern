@@ -1,3 +1,5 @@
+// @ts-check
+
 /**
  * Retired Google model identifiers and their surviving replacements.
  * @type {Map<string, string>}
