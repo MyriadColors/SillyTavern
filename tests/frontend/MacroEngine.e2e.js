@@ -86,6 +86,49 @@ test.describe('MacroEngine', () => {
         });
     });
 
+    test.describe('Macro boundary matrix', () => {
+        test('evaluates valid nested syntax inside-out', async ({ page }) => {
+            const input = 'Before {{reverse::{{user}}}} after';
+            const { output, hasMacroWarnings, hasMacroErrors } = await evaluateWithEngineAndCaptureMacroLogs(page, input);
+
+            expect(output).toBe('Before resU after');
+            expect(hasMacroWarnings).toBe(false);
+            expect(hasMacroErrors).toBe(false);
+        });
+
+        test('evaluates an empty argument value', async ({ page }) => {
+            const input = 'Before{{reverse::}}After';
+            const { output, hasMacroWarnings, hasMacroErrors } = await evaluateWithEngineAndCaptureMacroLogs(page, input);
+
+            expect(output).toBe('BeforeAfter');
+            expect(hasMacroWarnings).toBe(false);
+            expect(hasMacroErrors).toBe(false);
+        });
+
+        test('preserves an invalid identifier as literal text', async ({ page }) => {
+            const input = 'Before {{§%€blah}} after';
+            const { output } = await evaluateWithEngineAndCaptureMacroLogs(page, input);
+
+            expect(output).toBe(input);
+        });
+
+        test('preserves an incomplete macro form and reports a warning', async ({ page }) => {
+            const input = 'Before {{user';
+            const { output, hasMacroWarnings, hasMacroErrors } = await evaluateWithEngineAndCaptureMacroLogs(page, input);
+
+            expect(output).toBe(input);
+            expect(hasMacroWarnings).toBe(true);
+            expect(hasMacroErrors).toBe(false);
+        });
+
+        test('preserves malformed nested syntax', async ({ page }) => {
+            const input = 'Before {{inside{{user}}me}} after';
+            const { output } = await evaluateWithEngineAndCaptureMacroLogs(page, input);
+
+            expect(output).toBe(input);
+        });
+    });
+
     test.describe('Unknown macros', () => {
         test('should keep unknown macro syntax but resolve nested macros inside it', async ({ page }) => {
             const input = 'Test: {{unknown::{{newline}}}}';

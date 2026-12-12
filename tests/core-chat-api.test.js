@@ -139,6 +139,10 @@ describe('core API smoke', () => {
             { name: 'User', is_user: true, mes: 'Hello from the smoke test' },
             { name: 'Fixture', is_user: false, mes: generation.choices[0].message.content },
         ];
+        chat.push(
+            { name: 'User', is_user: true, mes: 'Follow-up from the smoke test' },
+            { name: 'Fixture', is_user: false, mes: 'Second mock response' },
+        );
         const saveResponse = await postJson(`${apiBase}/api/chats/save`, {
             avatar_url: 'Fixture.png',
             file_name: 'phase-zero-smoke',
@@ -152,7 +156,13 @@ describe('core API smoke', () => {
             file_name: 'phase-zero-smoke',
         });
         expect(reloadResponse.status).toBe(200);
-        expect(await reloadResponse.json()).toEqual(chat);
+        expect(await reloadResponse.json()).toEqual([
+            { user_name: 'User', character_name: 'Fixture', chat_metadata: {} },
+            { name: 'User', is_user: true, mes: 'Hello from the smoke test' },
+            { name: 'Fixture', is_user: false, mes: 'Mock response' },
+            { name: 'User', is_user: true, mes: 'Follow-up from the smoke test' },
+            { name: 'Fixture', is_user: false, mes: 'Second mock response' },
+        ]);
     });
 
     test('round-trips a world-info entry through the API', async () => {

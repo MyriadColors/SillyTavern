@@ -79,4 +79,25 @@ test.describe('MacroStoryString', () => {
             expect(macroStoryString, `Mismatch in template: ${name}`).toBe(classicStoryString);
         }
     });
+
+    test('renders optional prompt fields in stable story-string output', async ({ page }) => {
+        const output = await page.evaluate(async () => {
+            const { extension_prompt_types } = await import('./script.js');
+            const { renderStoryString } = await import('./scripts/power-user.js');
+
+            return renderStoryString({
+                user: 'User',
+                char: 'Bot',
+                description: 'Character description',
+                wiBefore: 'World info before',
+                wiAfter: '',
+            }, {
+                customStoryString: '{{user}}|{{char}}|{{description}}|{{wiBefore}}|{{wiAfter}}|{{persona}}',
+                customInstructSettings: { enabled: false },
+                customContextSettings: { story_string_position: extension_prompt_types.IN_PROMPT },
+            });
+        });
+
+        expect(output).toBe('User|Bot|Character description|World info before||\n');
+    });
 });

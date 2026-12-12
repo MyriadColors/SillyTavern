@@ -97,6 +97,18 @@ describe('convertTextCompletionPrompt', () => {
     test('handles empty array', () => {
         expect(mod.convertTextCompletionPrompt([])).toBe('\nassistant:');
     });
+
+    test('keeps ordering across named system and other role messages', () => {
+        const messages = [
+            { role: 'system', content: 'Rules' },
+            { role: 'system', name: 'Narrator', content: 'Scene' },
+            { role: 'user', content: '' },
+            { role: 'tool', content: 'Found results' },
+        ];
+        expect(mod.convertTextCompletionPrompt(messages)).toBe(
+            'System: Rules\nNarrator: Scene\nuser: \ntool: Found results\nassistant:',
+        );
+    });
 });
 
 
@@ -338,6 +350,18 @@ describe('embedOpenRouterMedia', () => {
         expect(messages[0].content[0].input_audio.format).toBe('mp3');
     });
 
+    test('converts MPEG audio data URLs to mp3 input_audio', () => {
+        const messages = [{
+            role: 'user',
+            content: [{ type: 'audio_url', audio_url: { url: 'data:audio/mpeg;base64,MP3DATA' } }],
+        }];
+        mod.embedOpenRouterMedia(messages);
+        expect(messages[0].content[0]).toEqual({
+            type: 'input_audio',
+            input_audio: { format: 'mp3', data: 'MP3DATA' },
+        });
+    });
+
     test('skips non-data-URL audio', () => {
         const messages = [{
             role: 'user',
@@ -535,6 +559,21 @@ describe('convertAI21Messages', () => {
         expect(result[0]).toEqual({ role: 'system', content: 'Setup' });
         expect(result[1].role).toBe('user');
     });
+
+    test('normalizes named assistant message shapes', () => {
+        const cases = [
+            [{ role: 'assistant', name: 'Narrator', content: 'A scene begins.' }, 'Narrator: A scene begins.'],
+            [{ role: 'assistant', name: 'Bot', content: 'Bot: Already introduced.' }, 'Bot: Already introduced.'],
+        ];
+        for (const [assistantMessage, expectedContent] of cases) {
+            const result = mod.convertAI21Messages([
+                assistantMessage,
+                { role: 'user', content: 'Continue.' },
+            ], names);
+            expect(result[0].content).toBe(expectedContent);
+            expect(result[0].name).toBeUndefined();
+        }
+    });
 });
 
 
@@ -580,6 +619,18 @@ describe('convertCohereMessages', () => {
         const result = mod.convertCohereMessages(messages, names);
         expect(result.chatHistory[0].content).toContain('search, fetch');
     });
+
+    test('removes unsupported names from user and tool messages', () => {
+        const cases = [
+            [{ role: 'user', name: 'Alice', content: 'Hello' }, 'Alice: Hello'],
+            [{ role: 'tool', name: 'search', content: 'Found three pages' }, 'search: Found three pages'],
+        ];
+        for (const [message, expectedContent] of cases) {
+            const result = mod.convertCohereMessages([message], names);
+            expect(result.chatHistory[0].content).toBe(expectedContent);
+            expect(result.chatHistory[0].name).toBeUndefined();
+        }
+    });
 });
 
 
@@ -616,6 +667,18 @@ describe('convertXAIMessages', () => {
         const result = mod.convertXAIMessages(messages, groupNames);
         // Starts with group name, so charName prefix should not be added
         expect(result[0].content).toBe('Alice: speaking as Alice');
+    });
+
+    test('labels assistant and user system examples', () => {
+        const cases = [
+            [{ role: 'system', name: 'example_assistant', content: 'Hello from the character.' }, 'Char: Hello from the character.'],
+            [{ role: 'system', name: 'example_user', content: 'A sample question.' }, 'Player: A sample question.'],
+        ];
+        for (const [message, expectedContent] of cases) {
+            const result = mod.convertXAIMessages([message], names);
+            expect(result[0].content).toBe(expectedContent);
+            expect(result[0].name).toBeUndefined();
+        }
     });
 });
 
@@ -706,6 +769,21 @@ describe('mergeMessages', () => {
         expect(types).toContain('text');
         expect(types).toContain('image_url');
     });
+
+    test('preserves video and audio parts while flattening mixed content', () => {
+        const mediaCases = [
+            { type: 'video_url', video_url: { url: 'data:video/mp4;base64,video-data' } },
+            { type: 'audio_url', audio_url: { url: 'data:audio/wav;base64,audio-data' } },
+        ];
+        for (const mediaPart of mediaCases) {
+            const result = mod.mergeMessages([{
+                role: 'user',
+                content: [{ type: 'text', text: 'Inspect this media' }, mediaPart],
+            }], names);
+            expect(result[0].content).toContainEqual({ type: 'text', text: 'Inspect this media' });
+            expect(result[0].content).toContainEqual(mediaPart);
+        }
+    });
 });
 
 
@@ -755,6 +833,28 @@ describe('addOpenRouterSignatures', () => {
         mod.addOpenRouterSignatures(messages, 'anthropic/claude-sonnet-4');
         expect(messages[0].reasoning_details).toBeDefined();
         expect(messages[0].reasoning_details[0].format).toBe('anthropic-claude-v1');
+    });
+
+    test('converts message and tool signatures for OpenAI and xAI models', () => {
+        const models = [
+            ['openai/gpt-4.1', 'openai-responses-v1'],
+            ['x-ai/grok-4', 'xai-responses-v1'],
+        ];
+        for (const [model, expectedFormat] of models) {
+            const messages = [{
+                role: 'assistant',
+                content: 'Reasoned answer',
+                signature: 'message-signature',
+                tool_calls: [{ id: 'call-1', function: { name: 'search' }, signature: 'tool-signature' }],
+            }];
+            mod.addOpenRouterSignatures(messages, model);
+            expect(messages[0].reasoning_details.map(detail => [detail.id, detail.format, detail.data])).toEqual([
+                ['signature-0', expectedFormat, 'message-signature'],
+                ['call-1', expectedFormat, 'tool-signature'],
+            ]);
+            expect(messages[0].signature).toBeUndefined();
+            expect(messages[0].tool_calls[0].signature).toBeUndefined();
+        }
     });
 
     test('removes signature property from messages', () => {
@@ -872,6 +972,15 @@ describe('convertClaudePrompt', () => {
         const result = mod.convertClaudePrompt(messages, false, '', false, false, '', false);
         expect(result).toContain('search');
     });
+
+    test('preserves named speakers and empty content in order', () => {
+        const messages = [
+            { role: 'user', name: 'Alice', content: '' },
+            { role: 'assistant', name: 'Bot', content: 'Reply' },
+        ];
+        const result = mod.convertClaudePrompt(messages, false, '', false, false, '', false);
+        expect(result).toBe('\n\nHuman: Alice: \n\nAssistant: Bot: Reply');
+    });
 });
 
 
@@ -928,6 +1037,20 @@ describe('convertClaudeMessages', () => {
         const result = mod.convertClaudeMessages(messages, '', false, false, names);
         expect(Array.isArray(result.messages[0].content)).toBe(true);
         expect(result.messages[0].content[0]).toEqual({ type: 'text', text: 'Hello' });
+    });
+
+    test('preserves ordered text parts in user and assistant array content', () => {
+        const messages = [
+            { role: 'user', content: [{ type: 'text', text: 'First part' }, { type: 'text', text: 'Second part' }] },
+            { role: 'assistant', content: [{ type: 'text', text: 'First part' }, { type: 'text', text: 'Second part' }] },
+        ];
+        for (const message of messages) {
+            const result = mod.convertClaudeMessages([message], '', false, false, names);
+            expect(result.messages[0].content).toEqual([
+                { type: 'text', text: 'First part' },
+                { type: 'text', text: 'Second part' },
+            ]);
+        }
     });
 
     test('converts image_url content to Claude base64 format', () => {
@@ -1143,6 +1266,21 @@ describe('convertGooglePrompt', () => {
         expect(inlineData.inlineData.data).toBe('/9j/abc');
     });
 
+    test('converts audio and video data URLs to inlineData', () => {
+        const mediaCases = [
+            [{ type: 'audio_url', audio_url: { url: 'data:audio/mpeg;base64,audio-data' } }, 'audio/mpeg', 'audio-data'],
+            [{ type: 'video_url', video_url: { url: 'data:video/mp4;base64,video-data' } }, 'video/mp4', 'video-data'],
+        ];
+        for (const [mediaPart, mimeType, data] of mediaCases) {
+            const result = mod.convertGooglePrompt([{
+                role: 'user',
+                content: [{ type: 'text', text: 'Describe this' }, mediaPart],
+            }], 'gemini-2.0-flash', false, names);
+            const inlineData = result.contents[0].parts.find(part => part.inlineData);
+            expect(inlineData.inlineData).toEqual({ mimeType, data });
+        }
+    });
+
     test('converts tool_calls to functionCall parts', () => {
         const messages = [
             { role: 'user', content: 'search cats' },
@@ -1242,6 +1380,25 @@ describe('convertMistralMessages', () => {
         expect(result[1].tool_call_id).toMatch(/^[a-f0-9]{9}$/);
         // Both should match (same input -> same hash)
         expect(result[0].tool_calls[0].id).toBe(result[1].tool_call_id);
+    });
+
+    test('preserves object arguments and parallel tool calls', () => {
+        const callCases = [
+            [[{ id: 'call-object', function: { name: 'lookup', arguments: { term: 'cats' } } }], ['lookup'], [{ term: 'cats' }]],
+            [[
+                { id: 'call-one', function: { name: 'lookup', arguments: '{"term":"cats"}' } },
+                { id: 'call-two', function: { name: 'count', arguments: '{"kind":"cats"}' } },
+            ], ['lookup', 'count'], ['{"term":"cats"}', '{"kind":"cats"}']],
+        ];
+        for (const [toolCalls, expectedNames, expectedArguments] of callCases) {
+            const result = mod.convertMistralMessages([{
+                role: 'assistant',
+                content: 'Calling tools',
+                tool_calls: toolCalls,
+            }], names);
+            expect(result[0].tool_calls.map(call => call.function.name)).toEqual(expectedNames);
+            expect(result[0].tool_calls.map(call => call.function.arguments)).toEqual(expectedArguments);
+        }
     });
 
     test('changes system to user when following assistant', () => {

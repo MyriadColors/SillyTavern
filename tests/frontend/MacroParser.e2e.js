@@ -557,6 +557,64 @@ This is the second line
         });
     });
 
+    test.describe('Macro boundary matrix', () => {
+        test('parses valid nested syntax without errors', async ({ page }) => {
+            const { cst, errors } = await runParserAndGetErrors(page, '{{outer::word {{inner}}}}');
+
+            expect(errors).toEqual([]);
+            expect(cst).toMatchObject({
+                'Macro.identifier': 'outer',
+                arguments: {
+                    argument: {
+                        Identifier: 'word',
+                        macro: {
+                            'Macro.identifier': 'inner',
+                        },
+                    },
+                },
+            });
+        });
+
+        test('parses an empty final argument value', async ({ page }) => {
+            const { cst, errors } = await runParserAndGetErrors(page, '{{setvar::name::}}', {
+                flattenKeys: ['arguments.argument'],
+            });
+
+            expect(errors).toEqual([]);
+            expect(cst).toMatchObject({
+                'Macro.identifier': 'setvar',
+                arguments: {
+                    argument: ['name', ''],
+                },
+            });
+        });
+
+        test('rejects invalid identifiers', async ({ page }) => {
+            const { cst, errors } = await runParserAndGetErrors(page, '{{§%€blah}}');
+
+            expect(cst).toBeUndefined();
+            expect(errors).toHaveLength(1);
+            expect(errors[0].name).toBe('NoViableAltException');
+        });
+
+        test('rejects incomplete macro forms', async ({ page }) => {
+            for (const input of ['{{user', '{{user::value']) {
+                const { cst, errors } = await runParserAndGetErrors(page, input);
+
+                expect(cst).toBeUndefined();
+                expect(errors).toHaveLength(1);
+                expect(errors[0].name).toBe('MismatchedTokenException');
+            }
+        });
+
+        test('rejects malformed nested syntax', async ({ page }) => {
+            const { cst, errors } = await runParserAndGetErrors(page, '{{inside{{macro}}me}}');
+
+            expect(cst).toBeUndefined();
+            expect(errors).toHaveLength(1);
+        });
+    });
+
     test.describe('Macro Flags', () => {
         // {{!user}}
         test('should parse macro with single flag', async ({ page }) => {
