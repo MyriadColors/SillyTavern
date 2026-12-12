@@ -1,3 +1,14 @@
+// @ts-check
+
+/**
+ * @typedef {object} AccessibilityDependencies
+ * @property {Document} document Browser document
+ * @property {typeof MutationObserver} MutationObserver Browser mutation observer constructor
+ * @property {typeof Element} Element Browser element constructor
+ * @property {typeof Node} nodeTypes Browser node type constants
+ * @property {Pick<Console, 'error'>} logger Error logger
+ */
+
 /**
  * Shared module between login and main app.
  * Be careful what you import!
@@ -87,8 +98,9 @@ const a11yRules = {
 /**
  * Apply accessibility rules to an element.
  * @param {Element} element Element to process.
+ * @param {Pick<Console, 'error'>} logger Error logger
  */
-function applyA11yRules(element) {
+function applyA11yRules(element, logger) {
     try {
         for (const [selector, rule] of Object.entries(a11yRules)) {
             // Apply if the element directly matches the selector
@@ -99,25 +111,29 @@ function applyA11yRules(element) {
             element.querySelectorAll(selector).forEach(rule);
         }
     } catch (error) {
-        console.error('Error applying accessibility rules to element:', element, error);
+        logger.error('Error applying accessibility rules to element:', element, error);
     }
 }
 
-function setAccessibilityObserver() {
+/**
+ * Set up accessibility handling for existing and future elements.
+ * @param {AccessibilityDependencies} dependencies Browser APIs used by this module
+ */
+function setAccessibilityObserver({ document, MutationObserver: MutationObserverConstructor, Element: ElementConstructor, nodeTypes, logger }) {
     // Apply for existing elements
-    applyA11yRules(document.body);
+    applyA11yRules(document.body, logger);
 
     // Setup observer for dynamic content
-    const observer = new MutationObserver((mutationsList) => {
-        for (const mutation of mutationsList) {
+    const observer = new MutationObserverConstructor((mutationsList) => {
+        mutationsList.forEach(mutation => {
             if (mutation.type === 'childList') {
-                for (const addedNode of mutation.addedNodes) {
-                    if (addedNode instanceof Element && addedNode.nodeType === Node.ELEMENT_NODE) {
-                        applyA11yRules(addedNode);
+                mutation.addedNodes.forEach(addedNode => {
+                    if (addedNode instanceof ElementConstructor && addedNode.nodeType === nodeTypes.ELEMENT_NODE) {
+                        applyA11yRules(addedNode, logger);
                     }
-                }
+                });
             }
-        }
+        });
     });
 
     observer.observe(document.body, {
@@ -126,6 +142,10 @@ function setAccessibilityObserver() {
     });
 }
 
-export function initAccessibility() {
-    setAccessibilityObserver();
+/**
+ * Initialize accessibility behavior.
+ * @param {AccessibilityDependencies} dependencies Browser APIs used by this module
+ */
+export function initAccessibility(dependencies) {
+    setAccessibilityObserver(dependencies);
 }

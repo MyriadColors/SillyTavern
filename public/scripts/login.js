@@ -267,7 +267,7 @@ function configureDiscreetLogin() {
 }
 
 (async function () {
-    initAccessibility();
+    initAccessibility({ document, MutationObserver, Element, nodeTypes: Node, logger: console });
 
     csrfToken = await getCsrfToken();
     const userList = await getUserList();

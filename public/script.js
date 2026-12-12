@@ -800,7 +800,7 @@ async function firstLoadInit() {
     initLogprobs();
     initInputMarkdown();
     initServerHistory();
-    initSettingsSearch();
+    initSettingsSearch({ document, nodeTypes: Node });
     initBulkEdit();
     initReasoning();
     initWelcomeScreen();
@@ -808,7 +808,7 @@ async function firstLoadInit() {
     initCustomSelectedSamplers();
     initDataMaid();
     initItemizedPrompts();
-    initAccessibility();
+    initAccessibility({ document, MutationObserver, Element, nodeTypes: Node, logger: console });
     initSwipePicker();
     addDebugFunctions();
     doDailyExtensionUpdatesCheck();
