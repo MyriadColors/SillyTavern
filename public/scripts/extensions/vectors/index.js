@@ -20,7 +20,8 @@ import {
     doExtrasFetch, getApiUrl,
     openThirdPartyExtensionMenu,
 } from '../../extensions.js';
-import { collapseNewlines, registerDebugFunction } from '../../power-user.js';
+import { registerDebugFunction } from '../../power-user.js';
+import { collapseNewlines } from '../../core/collapse-newlines.js';
 import { SECRET_KEYS, secret_state } from '../../secrets.js';
 import { getDataBankAttachments, getDataBankAttachmentsForSource, getFileAttachment } from '../../chats.js';
 import { debounce, getStringHash as calculateHash, waitUntilCondition, onlyUnique, trimToStartSentence, trimToEndSentence, escapeHtml, isTrueBoolean } from '../../utils.js';

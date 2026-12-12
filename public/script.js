@@ -82,7 +82,6 @@ import {
 } from './scripts/group-chats.js';
 
 import {
-    collapseNewlines,
     loadPowerUserSettings,
     playMessageSound,
     fixMarkdown,
@@ -103,6 +102,7 @@ import {
     applyStylePins,
     invalidateFuseIndexes,
 } from './scripts/power-user.js';
+import { collapseNewlines } from './scripts/core/collapse-newlines.js';
 
 import {
     setOpenAIMessageExamples,

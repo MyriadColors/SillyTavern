@@ -31,6 +31,7 @@ import {
     settingsReady,
 } from '../script.js';
 import { extension_prompt_roles, extension_prompt_types } from './core/extension-prompts.js';
+import { shouldPlayMessageSound } from './core/message-sound.js';
 import { isMobile, initMovingUI, favsToHotswap } from './RossAscends-mods.js';
 import {
     groups,
@@ -382,11 +383,12 @@ const setHotswapsDebounced = debounce(favsToHotswap);
  * @returns {void}
  */
 export function playMessageSound({ force } = {}) {
-    if (!power_user.play_message_sound && !force) {
-        return;
-    }
-
-    if (power_user.play_sound_unfocused && browser_has_focus && !force) {
+    if (!shouldPlayMessageSound({
+        soundEnabled: power_user.play_message_sound,
+        playWhenUnfocused: power_user.play_sound_unfocused,
+        browserHasFocus: browser_has_focus,
+        force,
+    })) {
         return;
     }
 

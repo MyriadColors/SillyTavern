@@ -9,7 +9,8 @@ import {
 import { getContext } from './extensions.js';
 import { animation_duration, characters, getRequestHeaders, processDroppedFiles, this_chid, user_avatar } from '../script.js';
 import { isMobile } from './RossAscends-mods.js';
-import { collapseNewlines, power_user } from './power-user.js';
+import { power_user } from './power-user.js';
+import { collapseNewlines } from './core/collapse-newlines.js';
 import { debounce_timeout } from './constants.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { SlashCommandClosure } from './slash-commands/SlashCommandClosure.js';

@@ -63,6 +63,7 @@ import {
     updateSwipeCounter,
 } from '../script.js';
 import { extension_prompt_roles, extension_prompt_types } from './core/extension-prompts.js';
+import { unwrapArrayValue, wrapArrayValue } from './core/array-slash-command-values.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { SlashCommandParserError } from './slash-commands/SlashCommandParserError.js';
 import { getMessageTimeStamp, isMobile } from './RossAscends-mods.js';
@@ -3678,37 +3679,8 @@ export function initDefaultSlashCommands() {
                 throw new SlashCommandExecutionError(t`/array-wrap does not support multiple unnamed arguments.`);
             }
 
-            // Empty string - empty arrays
-            if (value === '') {
-                return JSON.stringify([]);
-            }
-
-            try {
-                // If the value is a valid JSON string, parse it
-                const parsedValue = JSON.parse(value);
-
-                // Already an array - return as-is
-                if (Array.isArray(parsedValue)) {
-                    return value;
-                }
-
-                // If it's an object, wrap it into an array and stringify
-                if (typeof parsedValue === 'object' && parsedValue !== null) {
-                    return JSON.stringify([parsedValue]);
-                }
-
-                // For primitive values, check if we should take the parsed or original value based on the stringify argument
-                const isJsonPrimitive = parsedValue === null || ['string', 'number', 'boolean'].includes(typeof parsedValue);
-                if (isJsonPrimitive && isFalseBoolean(String(args?.stringify?.toString()))) {
-                    return JSON.stringify([parsedValue]);
-                }
-
-                // Wrap the original value (string, number, boolean) into an array, preserving quotes for strings
-                return JSON.stringify([value]);
-            } catch {
-                // Not a valid JSON string - wrap the original value
-                return JSON.stringify([value]);
-            }
+            const preserveJsonPrimitiveTypes = isFalseBoolean(String(args?.stringify?.toString()));
+            return wrapArrayValue(value, preserveJsonPrimitiveTypes);
         },
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
@@ -3735,31 +3707,7 @@ export function initDefaultSlashCommands() {
                 throw new SlashCommandExecutionError(t`/array-unwrap does not support multiple unnamed arguments.`);
             }
 
-            try {
-                // If the value is a JSON array, get the first element
-                const parsed = JSON.parse(value);
-
-                if (Array.isArray(parsed)) {
-                    const unwrappedValue = parsed?.[0] ?? '';
-
-                    // If the first element is null or undefined, return an empty string
-                    if (unwrappedValue === null || unwrappedValue === undefined) {
-                        return '';
-                    }
-
-                    // If the first element is an object, stringify it.
-                    if (typeof unwrappedValue === 'object') {
-                        return JSON.stringify(unwrappedValue);
-                    }
-
-                    // Otherwise, return it as a string.
-                    return String(unwrappedValue);
-                }
-                return value;
-            } catch {
-                // Not a valid JSON - return as-is
-                return value;
-            }
+            return unwrapArrayValue(value);
         },
     }));
 
