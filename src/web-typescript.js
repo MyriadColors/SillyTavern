@@ -7,6 +7,7 @@ const typeScriptEntries = [
     path.join(publicDirectory, 'scripts/core/message-sound.ts'),
     path.join(publicDirectory, 'scripts/core/collapse-newlines.ts'),
     path.join(publicDirectory, 'scripts/core/extension-prompts.ts'),
+    path.join(publicDirectory, 'scripts/core/array-slash-command-values.ts'),
 ];
 
 export async function compileWebTypeScriptModules() {
