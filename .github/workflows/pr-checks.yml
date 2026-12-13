@@ -52,8 +52,8 @@ jobs:
             dist/
             lib/
 
-      - name: Lint TypeScript migration tooling
-        run: npx eslint scripts/check-ts-migration-coverage.mjs
+      - name: Lint migration and build tooling
+        run: npx eslint scripts/check-ts-migration-coverage.mjs scripts/build-secondary-runtime.mjs
 
   run-tests:
     name: ✅ Run Unit Tests on PR
@@ -142,3 +142,9 @@ jobs:
 
       - name: Run Bun CLI smoke check
         run: bun server.js --help
+
+      - name: Compile browser TypeScript modules for the runtime fixture
+        run: npm run compile:web-ts
+
+      - name: Run Bun TypeScript source fixture
+        run: bun run tests/fixtures/runtime-emit/representative.ts

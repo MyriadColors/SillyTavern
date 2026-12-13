@@ -63,3 +63,6 @@ test-results/
 /package-lock.json
 /PRs/
 public/dist/
+/build/secondary-runtime/
+/build/.secondary-runtime-stage-*/
+/build/.secondary-runtime-previous-*
