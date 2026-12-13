@@ -2458,7 +2458,6 @@ function saveModelList(data) {
             }
         });
 
-        const routerModel = model_list.find(model => model.id === ARENA_ROUTER_MODEL);
         const directModels = sortModelsBy(
             model_list.filter(model => model.id && model.id !== ARENA_ROUTER_MODEL),
             oai_settings.sort_models,
@@ -2467,14 +2466,6 @@ function saveModelList(data) {
         const directModelIds = directModels.map(model => model.id);
 
         $('#model_arena_select').empty();
-
-        if (routerModel) {
-            $('#model_arena_select').append(
-                $('<option>', {
-                    value: ARENA_ROUTER_MODEL,
-                    text: t`Arena Router (auto)`,
-                }));
-        }
 
         directModels.forEach((model) => {
             $('#model_arena_select').append(
@@ -2485,7 +2476,7 @@ function saveModelList(data) {
         });
 
         const savedModelIsAvailable = Boolean(oai_settings.arena_model)
-            && model_list.some(model => model.id === oai_settings.arena_model);
+            && directModelIds.includes(oai_settings.arena_model);
         let selectedModel = savedModelIsAvailable ? oai_settings.arena_model : '';
 
         if (!selectedModel && ARENA_DEFAULT_MODEL && directModelIds.includes(ARENA_DEFAULT_MODEL)) {
@@ -2493,7 +2484,7 @@ function saveModelList(data) {
         }
 
         if (!selectedModel) {
-            selectedModel = directModelIds[0] ?? (routerModel ? ARENA_ROUTER_MODEL : '');
+            selectedModel = directModelIds[0] ?? '';
         }
 
         oai_settings.arena_model = selectedModel;
