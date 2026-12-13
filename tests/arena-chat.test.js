@@ -322,6 +322,99 @@ describe('Arena chat completion routes', () => {
         });
     });
 
+    describe('trailing prefill', () => {
+        /**
+         * Posts a generate response and returns the upstream request body.
+         * @param {string} model Model id
+         * @param {object[]} messages Messages to send
+         * @returns {Promise<any>} Parsed upstream request body
+         */
+        async function captureMessages(model, messages) {
+            upstreamFetch.mockResolvedValueOnce(jsonResponse({
+                choices: [{ index: 0, message: { role: 'assistant', content: 'ok' } }],
+            }));
+
+            await post('/generate', {
+                chat_completion_source: 'arena',
+                model,
+                messages,
+                stream: false,
+            });
+
+            const [, options] = upstreamFetch.mock.calls[0];
+            return JSON.parse(options.body);
+        }
+
+        test('merges a trailing assistant turn into the user turn on Gemini 4', async () => {
+            const payload = await captureMessages('gemini-4-hydrogen', [
+                { role: 'user', content: 'Hi' },
+                { role: 'assistant', content: 'Prefill' },
+            ]);
+
+            expect(payload.messages).toEqual([{ role: 'user', content: 'Hi\n\nPrefill' }]);
+        });
+
+        test('merges on other no-prefill Gemini models', async () => {
+            const payload = await captureMessages('gemini-3.8-flash', [
+                { role: 'user', content: 'Hi' },
+                { role: 'assistant', content: 'Prefill' },
+            ]);
+
+            expect(payload.messages).toEqual([{ role: 'user', content: 'Hi\n\nPrefill' }]);
+        });
+
+        test('retags a lone assistant message instead of dropping it', async () => {
+            const payload = await captureMessages('gemini-4-hydrogen', [
+                { role: 'assistant', content: 'Only assistant' },
+            ]);
+
+            expect(payload.messages).toEqual([{ role: 'user', content: 'Only assistant' }]);
+        });
+
+        test('keeps inline media while merging onto a string content turn', async () => {
+            const image = { type: 'image_url', image_url: { url: 'data:image/png;base64,abc' } };
+            const payload = await captureMessages('gemini-4-hydrogen', [
+                { role: 'user', content: 'Look' },
+                { role: 'assistant', content: [{ type: 'text', text: 'and continue' }, image] },
+            ]);
+
+            expect(payload.messages).toHaveLength(1);
+            expect(payload.messages[0].role).toBe('user');
+            expect(payload.messages[0].content).toEqual([
+                { type: 'text', text: 'Look\n\nand continue' },
+                image,
+            ]);
+        });
+
+        for (const model of ['claude-sonnet-4-5', 'glm-5p3']) {
+            test(`leaves a trailing assistant turn alone on ${model}`, async () => {
+                upstreamFetch.mockClear();
+
+                const payload = await captureMessages(model, [
+                    { role: 'user', content: 'Hi' },
+                    { role: 'assistant', content: 'Prefill' },
+                ]);
+
+                expect(payload.messages).toEqual([
+                    { role: 'user', content: 'Hi' },
+                    { role: 'assistant', content: 'Prefill' },
+                ]);
+            });
+        }
+
+        test('leaves a trailing tool call sequence alone', async () => {
+            const toolCalls = [{ id: 'call_1', type: 'function', function: { name: 'f', arguments: '{}' } }];
+            const payload = await captureMessages('gemini-4-hydrogen', [
+                { role: 'user', content: 'Run it' },
+                { role: 'assistant', content: '', tool_calls: toolCalls },
+            ]);
+
+            expect(payload.messages).toHaveLength(2);
+            expect(payload.messages[1].role).toBe('assistant');
+            expect(payload.messages[1].tool_calls).toEqual(toolCalls);
+        });
+    });
+
     describe('reasoning effort', () => {
         /**
          * Posts a generate request and returns the upstream request body.

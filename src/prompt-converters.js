@@ -31,6 +31,20 @@ const GEMINI_MEDIA_RESOLUTION = {
     high: 'media_resolution_high',
 };
 
+/**
+ * Gemini model ids that reject a prefilled (trailing) model turn.
+ * Matched as substrings so provider prefixes and gateway aliases still count.
+ * @see https://ai.google.dev/gemini-api/docs/latest-model#prefilled-model-turn-validation
+ */
+const NO_PREFILL_GEMINI_MODEL = [
+    'gemini-3.6-flash',
+    'gemini-3.7-flash',
+    'gemini-3.8-flash',
+    'gemini-3.9-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-4',
+];
+
 const enableThoughtSignatures = !!getConfigValue('gemini.thoughtSignatures', true, 'boolean');
 
 /**
@@ -422,6 +436,17 @@ export function convertCohereMessages(messages, names) {
 }
 
 /**
+ * Whether a Gemini model rejects a prefilled (trailing) model turn.
+ * The newest models answer such a request with a 400 instead of continuing it.
+ * @param {string} model Model name
+ * @returns {boolean} True when the model rejects a trailing model turn
+ */
+export function isNoPrefillGeminiModel(model) {
+    const id = String(model ?? '');
+    return NO_PREFILL_GEMINI_MODEL.some(fragment => id.includes(fragment));
+}
+
+/**
  * Convert a prompt from the ChatML objects to the format used by Google MakerSuite models.
  * @param {object[]} messages Array of messages
  * @param {string} model Model name
@@ -453,8 +478,8 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
     const system_instruction = { parts: sysPrompt.map(text => ({ text })) };
     const toolNameMap = {};
 
-    // https://ai.google.dev/gemini-api/docs/latest-model#prefilled-model-turn-validation
-    const noPrefillModel = /gemini-3\.[6789]-flash|gemini-3\.5-flash-lite|gemini-4/.test(model);
+    // A trailing model turn is a prefill, which the newest models reject
+    const noPrefillModel = isNoPrefillGeminiModel(model);
 
     // Find the index of the last user turn so all trailing assistant turns can be converted
     let lastUserTurnIndex = -1;

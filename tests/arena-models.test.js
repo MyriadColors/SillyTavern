@@ -4,6 +4,7 @@ import {
     getArenaReasoning,
     isArenaRouterModel,
     lowestEffort,
+    mergeTrailingAssistantTurn,
     resolveArenaEffort,
 } from '../src/arena-models.js';
 
@@ -101,5 +102,100 @@ describe('Arena capability registry', () => {
         expect(annotateArenaModels(null)).toBeNull();
         expect(annotateArenaModels('nope')).toBe('nope');
         expect(annotateArenaModels({ data: 'nope' })).toEqual({ data: 'nope' });
+    });
+
+    describe('mergeTrailingAssistantTurn', () => {
+        test('merges a single trailing turn into the preceding user turn', () => {
+            const messages = [
+                { role: 'user', content: 'Hi' },
+                { role: 'assistant', content: 'Prefill' },
+            ];
+
+            expect(mergeTrailingAssistantTurn(messages)).toBe(true);
+            expect(messages).toEqual([{ role: 'user', content: 'Hi\n\nPrefill' }]);
+        });
+
+        test('merges consecutive trailing turns in order', () => {
+            const messages = [
+                { role: 'user', content: 'Question' },
+                { role: 'assistant', content: 'Part 1' },
+                { role: 'assistant', content: 'Part 2' },
+            ];
+
+            expect(mergeTrailingAssistantTurn(messages)).toBe(true);
+            expect(messages).toEqual([{ role: 'user', content: 'Question\n\nPart 1\n\nPart 2' }]);
+        });
+
+        test('retags a lone trailing turn when nothing precedes it', () => {
+            const messages = [{ role: 'assistant', content: 'Only assistant' }];
+
+            expect(mergeTrailingAssistantTurn(messages)).toBe(true);
+            expect(messages).toEqual([{ role: 'user', content: 'Only assistant' }]);
+        });
+
+        test('retags the first trailing turn after a system message', () => {
+            const messages = [
+                { role: 'system', content: 'Setup' },
+                { role: 'assistant', content: 'Prefill' },
+            ];
+
+            expect(mergeTrailingAssistantTurn(messages)).toBe(true);
+            expect(messages).toEqual([
+                { role: 'system', content: 'Setup' },
+                { role: 'user', content: 'Prefill' },
+            ]);
+        });
+
+        test('keeps inline media and text order when merging', () => {
+            const image = { type: 'image_url', image_url: { url: 'data:image/png;base64,abc' } };
+            const messages = [
+                { role: 'user', content: 'Look' },
+                { role: 'assistant', content: [{ type: 'text', text: 'and continue' }, image] },
+            ];
+
+            expect(mergeTrailingAssistantTurn(messages)).toBe(true);
+            expect(messages[0].content).toEqual([
+                { type: 'text', text: 'Look\n\nand continue' },
+                image,
+            ]);
+        });
+
+        test('does not append an empty trailing turn to the user text', () => {
+            const messages = [
+                { role: 'user', content: 'Hi' },
+                { role: 'assistant', content: '' },
+            ];
+
+            expect(mergeTrailingAssistantTurn(messages)).toBe(true);
+            expect(messages).toEqual([{ role: 'user', content: 'Hi' }]);
+        });
+
+        test('leaves non-trailing assistant turns alone', () => {
+            const messages = [
+                { role: 'user', content: 'Hi' },
+                { role: 'assistant', content: 'Hello' },
+                { role: 'user', content: 'How are you?' },
+            ];
+
+            expect(mergeTrailingAssistantTurn(messages)).toBe(false);
+            expect(messages.map(message => message.role)).toEqual(['user', 'assistant', 'user']);
+        });
+
+        test('leaves a trailing tool call sequence alone', () => {
+            const messages = [
+                { role: 'user', content: 'Run it' },
+                { role: 'assistant', content: '', tool_calls: [{ id: 'call_1', type: 'function' }] },
+            ];
+            const snapshot = JSON.stringify(messages);
+
+            expect(mergeTrailingAssistantTurn(messages)).toBe(false);
+            expect(JSON.stringify(messages)).toBe(snapshot);
+        });
+
+        test('ignores non-array input', () => {
+            expect(mergeTrailingAssistantTurn(null)).toBe(false);
+            expect(mergeTrailingAssistantTurn('nope')).toBe(false);
+            expect(mergeTrailingAssistantTurn([])).toBe(false);
+        });
     });
 });

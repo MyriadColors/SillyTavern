@@ -5,7 +5,7 @@ import util from 'node:util';
 import express from 'express';
 import fetch from 'node-fetch';
 import urlJoin from 'url-join';
-import { annotateArenaModels, resolveArenaEffort } from '../../arena-models.js';
+import { annotateArenaModels, mergeTrailingAssistantTurn, resolveArenaEffort } from '../../arena-models.js';
 import { CustomAuthError, redactCustomKey, resolveCustomAuth } from '../../custom-auth.js';
 
 import {
@@ -56,6 +56,7 @@ import {
     addReasoningContentToToolCalls,
     cachingSystemPromptForOpenRouter,
     addOpenRouterSignatures,
+    isNoPrefillGeminiModel,
 } from '../../prompt-converters.js';
 
 import { readSecret, SECRET_KEYS } from '../secrets.js';
@@ -2794,6 +2795,11 @@ router.post('/generate', async function (request, response) {
             }
             if (request.body.json_schema) {
                 setJsonObjectFormat(bodyParams, request.body.messages, request.body.json_schema);
+            }
+            // Gemini-backed Arena routes reject a trailing model turn (prefill) and the
+            // gateway forwards the OpenAI-shaped messages without repairing them.
+            if (Array.isArray(request.body.messages) && isNoPrefillGeminiModel(request.body.model)) {
+                mergeTrailingAssistantTurn(request.body.messages);
             }
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.WORKERS_AI) {
             apiKey = readSecret(request.user.directories, SECRET_KEYS.WORKERS_AI, request.body.secret_id);
