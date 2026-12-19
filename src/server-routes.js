@@ -1,7 +1,6 @@
 // @ts-check
 import path from 'node:path';
 import express from 'express';
-import multer from 'multer';
 
 import { serverDirectory } from './server-directory.js';
 import {
@@ -12,7 +11,7 @@ import {
 import getBundlerServeMiddleware from './middleware/bundler-serve.js';
 import cacheBuster from './middleware/cacheBuster.js';
 import corsProxyMiddleware from './middleware/corsProxy.js';
-import multerMonkeyPatch from './middleware/multerMonkeyPatch.js';
+import multerMonkeyPatch, { getUploadMiddleware, removeUploadWhenDone } from './middleware/multerMonkeyPatch.js';
 import userCssMiddleware from './middleware/userCss.js';
 import { getVersion } from './util.js';
 import { UPLOADS_DIRECTORY } from './constants.js';
@@ -83,8 +82,9 @@ export function registerServerRoutes(app, cliArgs) {
 
     // File uploads
     const uploadsPath = path.join(cliArgs.dataRoot, UPLOADS_DIRECTORY);
-    app.use(multer({ dest: uploadsPath, limits: { fieldSize: 500 * 1024 * 1024 } }).single('avatar'));
+    app.use(getUploadMiddleware(uploadsPath));
     app.use(multerMonkeyPatch);
+    app.use(removeUploadWhenDone);
 
     app.get('/version', async function (_, response) {
         const data = await getVersion();

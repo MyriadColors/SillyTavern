@@ -26,6 +26,7 @@ import {
 } from './users.js';
 
 import { getAccessLogPath, migrateAccessLog } from './middleware/accessLogWriter.js';
+import { forwardRouteRejections, routeErrorMiddleware } from './middleware/routeErrors.js';
 import initRequestProxy from './request-proxy.js';
 import initPrivateRequestFilter from './private-request-filter.js';
 import { configureServerRuntime, setDnsResolutionOrder } from './server-configuration.js';
@@ -64,6 +65,7 @@ if (process.versions && process.versions.node && process.versions.node.match(/20
 const cliArgs = globalThis.COMMAND_LINE_ARGS;
 configureServerRuntime(cliArgs);
 
+forwardRouteRejections();
 const app = express();
 await registerServerMiddleware(app, cliArgs);
 
@@ -86,9 +88,6 @@ if (!cliArgs.disableCsrf) {
                 return;
             }
             req.session.csrfToken = token;
-        },
-        skipCsrfProtection: (req) => {
-            return cliArgs.enableCorsProxy ? /^\/proxy\//.test(req.path) : false;
         },
         size: 32,
     });
@@ -180,7 +179,8 @@ async function preSetupTasks() {
     // Add private request filter.
     const requestFilterOptions = {
         listen: cliArgs.listen,
-        enabled: !!getConfigValue('privateAddressWhitelist.enabled', false, 'boolean'),
+        userAccounts: !!getConfigValue('enableUserAccounts', false, 'boolean'),
+        mode: getConfigValue('privateAddressWhitelist.mode', 'auto'),
         privateAddressWhitelist: getConfigValue('privateAddressWhitelist.allowedRanges', ['127.0.0.0/8', '::1/128']),
         logBlocked: !!getConfigValue('privateAddressWhitelist.log.blockedRequests', true, 'boolean'),
         logAllowed: !!getConfigValue('privateAddressWhitelist.log.allowedRequests', false, 'boolean'),
@@ -188,10 +188,10 @@ async function preSetupTasks() {
         enableKeepAlive: cliArgs.enableKeepAlive,
         requestProxyEnabled: !!cliArgs.requestProxyEnabled,
     };
-    initPrivateRequestFilter(requestFilterOptions);
+    const privateRequestFilterEnabled = initPrivateRequestFilter(requestFilterOptions);
 
     // Add request proxy.
-    initRequestProxy({ enabled: cliArgs.requestProxyEnabled, url: cliArgs.requestProxyUrl, bypass: cliArgs.requestProxyBypass, enableKeepAlive: cliArgs.enableKeepAlive, privateRequestFilterEnabled: requestFilterOptions.enabled });
+    initRequestProxy({ enabled: cliArgs.requestProxyEnabled, url: cliArgs.requestProxyUrl, bypass: cliArgs.requestProxyBypass, enableKeepAlive: cliArgs.enableKeepAlive, privateRequestFilterEnabled });
 
     // Compile browser TypeScript modules before serving static assets
     await compileWebTypeScriptModules();
@@ -296,7 +296,8 @@ async function postSetupTasks(result) {
 }
 
 /**
- * Registers a not-found error response if a not-found error page exists. Should only be called after all other middlewares have been registered.
+ * Registers a not-found error response if a not-found error page exists, and the response for failed requests.
+ * Should only be called after all other middlewares have been registered.
  */
 function apply404Middleware() {
     app.use((err, req, res, next) => {
@@ -316,6 +317,7 @@ function apply404Middleware() {
     app.use((req, res) => {
         res.status(404).send(notFoundWebpage);
     });
+    app.use(routeErrorMiddleware);
 }
 
 // User storage module needs to be initialized before starting the server

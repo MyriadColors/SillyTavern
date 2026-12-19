@@ -13,6 +13,7 @@ import { commonEnumProviders } from '../../slash-commands/SlashCommandCommonEnum
 import { callGenericPopup, Popup, POPUP_TYPE } from '../../popup.js';
 import { debounce_timeout, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, SCROLL_BEHAVIOR } from '../../constants.js';
 import { resolveModelMigration } from './model-migrations.js';
+import { t } from '../../i18n.js';
 export { MODULE_NAME };
 
 const MODULE_NAME = 'caption';
@@ -413,15 +414,15 @@ async function captionCommandCallback(args, prompt) {
             try {
                 const mediaAttachment = message.extra.media[index] || message.extra.media[0];
                 if (!mediaAttachment || !mediaAttachment.url) {
-                    toastr.error('The specified message does not contain an image.');
+                    toastr.error(t`The specified message does not contain an image.`);
                     return '';
                 }
                 if (mediaAttachment.type === MEDIA_TYPE.AUDIO) {
-                    toastr.error('The specified media is an audio file. Captioning audio files is not supported.');
+                    toastr.error(t`The specified media is an audio file. Captioning audio files is not supported.`);
                     return '';
                 }
                 if (mediaAttachment.type === MEDIA_TYPE.VIDEO && !isVideoCaptioningAvailable()) {
-                    toastr.error('The specified media is a video. Captioning videos is not supported for the current source.');
+                    toastr.error(t`The specified media is a video. Captioning videos is not supported for the current source.`);
                     return '';
                 }
                 const fetchResult = await fetch(mediaAttachment.url);
@@ -430,7 +431,7 @@ async function captionCommandCallback(args, prompt) {
                 const file = new File([blob], fileName, { type: blob.type });
                 return await getCaptionForFile(file, prompt, quiet);
             } catch (error) {
-                toastr.error('Failed to get image from the message. Make sure the image is accessible.');
+                toastr.error(t`Failed to get image from the message. Make sure the image is accessible.`);
                 return '';
             }
         }
@@ -545,7 +546,7 @@ export async function init() {
             })();
 
             if (!hasCaptionModule) {
-                toastr.error('Choose other captioning source in the extension settings.', 'Captioning is not available');
+                toastr.error(t`Choose other captioning source in the extension settings.`, 'Captioning is not available');
                 return;
             }
 
